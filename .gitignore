@@ -24,3 +24,7 @@ benchmarks/
 
 # AIONER repository and downloaded models
 AIONER/
+
+# MedCAT model packs contain licensed UMLS / SNOMED CT content: never commit them.
+tools/medcat/models/
+tools/medcat/*.zip

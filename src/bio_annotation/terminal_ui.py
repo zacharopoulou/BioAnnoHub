@@ -170,13 +170,9 @@ def run_terminal_annotation_ui(
     load_pipeline_config(paths.config_path)
     if "medcat" in answers.annotators:
         medcat_endpoint = medcat_config_endpoint()
-        if not _medcat_service_reachable(medcat_endpoint):
-            output_fn(
-                f"Warning: no MedCAT service reachable at {medcat_endpoint}. "
-                "Start CogStack MedCATservice (see the MedCAT section in README) "
-                "or set MEDCAT_API_URL; otherwise the MedCAT step will return no "
-                "annotations this run."
-            )
+        message = _MEDCAT_STATE_MESSAGES.get(medcat_service_state(medcat_endpoint))
+        if message:
+            output_fn(message.format(endpoint=medcat_endpoint))
     output_fn("")
     if output_fn is print and sys.stdout.isatty():
         progress_display = annotator_spinner()
@@ -512,18 +508,59 @@ def medcat_config_endpoint() -> str:
     return os.environ.get("MEDCAT_API_URL") or DEFAULT_MEDCAT_API_URL
 
 
-def _medcat_service_reachable(endpoint: str, *, timeout: float = 3.0) -> bool:
-    """Best-effort check that a MedCATservice answers at the endpoint's /api/info."""
+_MEDCAT_STATE_MESSAGES = {
+    "down": (
+        "Warning: no MedCAT service at {endpoint}. Start it with "
+        "'docker compose -f tools/medcat/docker-compose.yml up -d' (see tools/medcat/MEDCAT.md) "
+        "or set MEDCAT_API_URL; otherwise MedCAT is reported as failed in this run."
+    ),
+    "loading": (
+        "MedCAT at {endpoint} is still loading its model pack; the run waits for it "
+        "(up to annotators.medcat.startup_timeout seconds)."
+    ),
+    "not_ready": (
+        "Warning: MedCAT at {endpoint} is running but its model failed to load. Check "
+        "'docker compose -f tools/medcat/docker-compose.yml logs medcat'; MedCAT will fail in this run."
+    ),
+}
+
+
+def medcat_service_state(endpoint: str, *, timeout: float = 3.0) -> str:
+    """Quick check of a MedCAT service: "ready", "loading", "not_ready" or "down".
+
+    /api/health/ready answers only once the model is loaded; older services lack it.
+    """
+    from urllib import error as urlerror
     from urllib import request as urlrequest
 
-    base = endpoint.rstrip("/")
+    base = endpoint.strip().rstrip("/")
     if base.endswith("/api/process"):
         base = base[: -len("/api/process")]
-    try:
-        with urlrequest.urlopen(base + "/api/info", timeout=timeout):
-            return True
-    except Exception:
-        return False
+
+    def probe(path: str) -> str:
+        try:
+            with urlrequest.urlopen(base + path, timeout=timeout):
+                return "ok"
+        except urlerror.HTTPError as exc:
+            return "missing" if exc.code == 404 else ("not_ready" if exc.code == 503 else "error")
+        except TimeoutError:
+            return "timeout"
+        except urlerror.URLError as exc:
+            return "timeout" if isinstance(exc.reason, TimeoutError) else "down"
+        except OSError:
+            return "down"
+
+    live = probe("/api/health/live")
+    if live == "missing":  # older service without health endpoints
+        return "ready" if probe("/api/info") == "ok" else "down"
+    if live != "ok":
+        return "down"
+    ready = probe("/api/health/ready")
+    if ready == "ok":
+        return "ready"
+    if ready == "timeout":
+        return "loading"
+    return "not_ready"
 
 
 def build_terminal_ui_config_text(answers: TerminalUIAnswers, paths: RunPaths) -> str:
@@ -552,7 +589,11 @@ def build_terminal_ui_config_text(answers: TerminalUIAnswers, paths: RunPaths) -
         ]
     else:
         raise ValueError(f"Unsupported terminal UI input mode: {answers.input_mode}")
-    lines += ["", "[enrichment]", "sources = []", "", "[annotators]", f"enabled = {_toml_string_list(answers.annotators)}"]
+    lines += [
+        "", "[enrichment]", "sources = []", "", "[annotators]",
+        f"enabled = {_toml_string_list(answers.annotators)}",
+        f"task = {_toml_string(answers.task)}",  # shown in the report's Task column
+    ]
     if "bern2" in answers.annotators:
         lines += [
             "",

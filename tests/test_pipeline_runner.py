@@ -100,6 +100,7 @@ def test_run_pipeline_from_config_with_pmids(tmp_path) -> None:
                 "",
                 "[annotators]",
                 'enabled = ["bern2", "pubtator3"]',
+                'task = "NEN"',
                 "",
                 "[annotators.pubtator3]",
                 'runtime = "remote_api"',
@@ -149,6 +150,7 @@ def test_run_pipeline_from_config_with_pmids(tmp_path) -> None:
     assert payload["input"]["mode"] == "pmids"
     assert payload["pipeline"]["mode"] == "ingestion_and_annotation"
     assert payload["pipeline"]["annotators_enabled"] == ["bern2", "pubtator3"]
+    assert payload["pipeline"]["task"] == "NEN"  # the chosen task, for the report's Task column
     assert payload["documents"][0]["metadata"]["pubmed_record"]["pmcid"] == "PMC1234567"
     assert payload["annotation_summary"]["annotation_count"] == 2
     assert payload["annotator_summary"]["configured"] == ["bern2", "pubtator3"]
@@ -1028,21 +1030,17 @@ def test_aggregate_annotator_statuses_sums_counts_timing_and_errors() -> None:
     ]
 
     
-def test_each_pipeline_run_resets_medcat_failure_reporting(tmp_path, monkeypatch) -> None:
+def _medcat_two_pmid_config(tmp_path):
     config_path = tmp_path / "pipeline.toml"
     config_path.write_text(
         "\n".join(
             [
                 "[input]",
                 'mode = "pmids"',
-                'pmids = ["12345678"]',
-                'source = "entrez"',
-                "",
-                "[enrichment]",
-                "sources = []",
+                'pmids = ["12345678", "87654321"]',
                 "",
                 "[annotators]",
-                'enabled = ["bern2"]',
+                'enabled = ["medcat"]',
                 "",
                 "[filters]",
                 "entity_types = []",
@@ -1050,14 +1048,68 @@ def test_each_pipeline_run_resets_medcat_failure_reporting(tmp_path, monkeypatch
         ),
         encoding="utf-8",
     )
-    resets: list[None] = []
-    monkeypatch.setattr("bio_annotation.pipeline_runner.reset_reported_endpoints", lambda: resets.append(None))
+    return config_path
 
-    for _ in range(2):
-        run_pipeline_from_config(
-            config_path,
-            orchestrator_factory=_stub_orchestrator,
-            bern2_request_fn=lambda document: {"annotations": []},
-        )
 
-    assert len(resets) == 2
+def _fetch_pmid(pmid: str) -> dict[str, str]:
+    return {"pmid": pmid, "title": "Diabetes and hypertension", "abstract": "Treated with metformin."}
+
+
+def test_run_pipeline_reports_medcat_failed_when_service_is_down(tmp_path, monkeypatch) -> None:
+    from bio_annotation.annotators.medcat import MedCATServiceError
+
+    def service_down(endpoint, *, startup_timeout):
+        raise MedCATServiceError("No MedCAT service at http://localhost:5555 (refused).", fatal=True)
+
+    def unexpected_medcat(document: Document, **kwargs: object) -> list[Annotation]:
+        raise AssertionError("MedCAT should be skipped when its service is down")
+
+    monkeypatch.setattr("bio_annotation.pipeline_runner.check_medcat_service", service_down)
+    monkeypatch.setattr("bio_annotation.pipeline_runner.annotate_with_medcat", unexpected_medcat)
+
+    payload = run_pipeline_from_config(_medcat_two_pmid_config(tmp_path), pmid_fetcher=_fetch_pmid)
+
+    for document in payload["document_annotations"]:
+        assert _without_durations(document["annotators"]) == [
+            {
+                "name": "medcat",
+                "status": "failed",
+                "annotation_count": 0,
+                "reason": "No MedCAT service at http://localhost:5555 (refused).",
+            }
+        ]
+    assert payload["annotator_summary"]["failed"] == ["medcat"]
+    assert payload["pipeline"]["annotator_info"] == {}
+
+
+def test_run_pipeline_skips_medcat_after_a_fatal_error_and_records_model(tmp_path, monkeypatch) -> None:
+    from bio_annotation.annotators.medcat import MedCATServiceError
+
+    calls: list[str] = []
+
+    def lost_service(document: Document, **kwargs: object) -> list[Annotation]:
+        calls.append(document.document_id)
+        raise MedCATServiceError("MedCAT service at http://localhost:5555 is running but its model is not ready (HTTP 503).", fatal=True)
+
+    monkeypatch.setattr(
+        "bio_annotation.pipeline_runner.check_medcat_service",
+        lambda endpoint, *, startup_timeout: {"service_model": "umls_sm_v2", "service_version": "2.4.0"},
+    )
+    monkeypatch.setattr("bio_annotation.pipeline_runner.annotate_with_medcat", lost_service)
+
+    payload = run_pipeline_from_config(_medcat_two_pmid_config(tmp_path), pmid_fetcher=_fetch_pmid)
+
+    assert len(calls) == 1  # the second document is skipped, not sent again
+    reasons = [document["annotators"][0]["reason"] for document in payload["document_annotations"]]
+    assert all("model is not ready" in reason for reason in reasons) and len(reasons) == 2
+    assert payload["pipeline"]["annotator_info"]["medcat"]["service_model"] == "umls_sm_v2"
+
+
+def test_read_medcat_options_timeouts() -> None:
+    from bio_annotation.pipeline.options import _read_medcat_options
+
+    defaults = _read_medcat_options({})
+    assert (defaults["timeout"], defaults["startup_timeout"]) == (120.0, 600.0)
+    custom = _read_medcat_options({"timeout": 30, "startup_timeout": 3600, "endpoint": " http://h:1 "})
+    assert (custom["timeout"], custom["startup_timeout"], custom["endpoint"]) == (30.0, 3600.0, "http://h:1")
+    assert _read_medcat_options({"timeout": 0, "startup_timeout": True})["timeout"] == 120.0

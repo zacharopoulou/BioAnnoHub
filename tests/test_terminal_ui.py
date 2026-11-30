@@ -137,6 +137,25 @@ def test_build_terminal_ui_config_includes_bern2_endpoint(tmp_path) -> None:
     assert 'endpoint = "https://bern2.korea.ac.kr/plain"' in config_text
 
 
+def test_build_terminal_ui_config_saves_the_chosen_task(tmp_path) -> None:
+    paths = create_run_paths(tmp_path / "out")
+    answers = TerminalUIAnswers(
+        input_mode="pmids",
+        pmids=["123"],
+        pmid_file=None,
+        annotators=["pubtator3", "flair"],
+        entity_types=[],
+        task="both",
+    )
+    config_path = paths.run_dir / "config.toml"
+    config_path.write_text(build_terminal_ui_config_text(answers, paths), encoding="utf-8")
+
+    config = load_pipeline_config(config_path)
+
+    assert config.task == "both"
+    assert "task" not in config.annotator_settings
+
+
 def test_build_terminal_ui_config_includes_scispacy_models(tmp_path) -> None:
     paths = create_run_paths(tmp_path / "out")
     answers = TerminalUIAnswers(
@@ -573,3 +592,42 @@ def test_terminal_results_keep_execution_status_separate_from_filtered_counts(
         "annotations": annotations,
     })
     assert rows == [{"annotator": "BERN2", "status": expected_status, "entity_count": expected_count}]
+
+
+@pytest.mark.parametrize(
+    ("responses", "expected"),
+    [
+        ({"/api/health/live": "ok", "/api/health/ready": "ok"}, "ready"),
+        ({"/api/health/live": "ok", "/api/health/ready": "timeout"}, "loading"),
+        ({"/api/health/live": "ok", "/api/health/ready": 503}, "not_ready"),
+        ({"/api/health/live": "refused"}, "down"),
+        ({"/api/health/live": 404, "/api/info": "ok"}, "ready"),
+        ({"/api/health/live": 404, "/api/info": "refused"}, "down"),
+    ],
+)
+def test_medcat_service_state(monkeypatch, responses, expected) -> None:
+    import io
+    from urllib import error
+
+    from bio_annotation.terminal_ui import medcat_service_state
+
+    class Ok:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return None
+
+    def fake_urlopen(url, timeout=None):
+        outcome = responses[url.removeprefix("http://localhost:5555")]
+        if outcome == "ok":
+            return Ok()
+        if outcome == "timeout":
+            raise TimeoutError("timed out")
+        if outcome == "refused":
+            raise error.URLError(ConnectionRefusedError(10061, "refused"))
+        raise error.HTTPError(url, outcome, "error", hdrs=None, fp=io.BytesIO(b""))
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+
+    assert medcat_service_state("http://localhost:5555/api/process") == expected
