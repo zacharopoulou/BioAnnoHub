@@ -622,6 +622,64 @@ body.entity-panel-open { margin-right: 430px; }
   .graph-layout { grid-template-columns: 1fr; }
   .graph-canvas svg { height: 420px; }
 }
+
+/* ---- Bioconcepts pop-ups and entity explorer ---- */
+/* the filter bar now sits above the documents, not under the summary */
+.filter-bar { margin: 0 0 1.5em; }
+
+/* Bioconcepts inside a pop-up: no card, no height limit (the pop-up scrolls) */
+.dist-dialog { overflow-y: auto; }
+.dist-dialog .stats-panel { max-height: none; overflow: visible; border: 0; box-shadow: none; padding: 0; }
+.dist-dialog .stats-panel > h4 { display: none; }
+.dist-dialog .stats-run, .dist-dialog .stats-doc { max-height: none; padding: 0; }
+/* a keyword opens it in the entity explorer */
+.stats-keyword { cursor: pointer; }
+.stats-keyword:hover { text-decoration: underline; }
+
+/* "Show in entity explorer" in the side bar */
+.explore-button { font: inherit; font-size: 0.85em; margin: 0 0 1em; padding: 0.35em 0.9em; border: 1px solid var(--accent-soft); border-radius: 4px; background: var(--accent-bg); color: var(--accent); cursor: pointer; }
+.explore-button:hover { background: var(--accent); color: #fff; }
+.explore-button[hidden] { display: none; }
+
+/* Entity explorer */
+.explorer-section { background: var(--bg-card); border: 1px solid var(--border); border-radius: 6px; padding: 1.2em 1.5em 1.5em; margin-bottom: 2em; }
+.explorer-section h3 { margin-top: 0; }
+.explorer-controls { display: flex; flex-wrap: wrap; gap: 0.6em 1.4em; align-items: center; font-size: 0.9em; margin: 0.8em 0; color: var(--text-muted); }
+.explorer-controls select, .explorer-controls input { font: inherit; vertical-align: middle; }
+.explorer-controls select { max-width: 18em; }
+.explorer-search { position: relative; flex: 1 1 260px; max-width: 420px; }
+.explorer-search input { width: 100%; padding: 0.4em 0.7em; border: 1px solid var(--accent-soft); border-radius: 4px; }
+.explorer-suggestions { position: absolute; top: 100%; left: 0; right: 0; z-index: 20; margin: 2px 0 0; padding: 0.3em 0; list-style: none; background: var(--bg-card); border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 8px 24px rgba(31, 29, 43, 0.15); max-height: 360px; overflow-y: auto; }
+.explorer-suggestions[hidden] { display: none; }
+.explorer-suggestion { display: flex; justify-content: space-between; align-items: center; gap: 1em; padding: 0.3em 0.7em; cursor: pointer; }
+.explorer-suggestion:hover, .explorer-suggestion.active { background: var(--accent-bg); }
+.explorer-suggestion-none { padding: 0.3em 0.7em; color: var(--text-muted); font-style: italic; }
+.explorer-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em 0.8em; margin: 0 0 0.8em; font-size: 0.9em; }
+.explorer-nav[hidden] { display: none; }
+.explorer-nav-button { font: inherit; padding: 0.25em 0.8em; border: 1px solid var(--accent-soft); border-radius: 4px; background: var(--accent-bg); color: var(--accent); cursor: pointer; }
+.explorer-nav-button:hover { background: var(--accent); color: #fff; }
+.explorer-trail { color: var(--text-muted); }
+.explorer-trail-current { color: var(--text); font-weight: 600; }
+.explorer-list h4 { margin: 0.4em 0 0.6em; }
+/* each entity: its name, with the counts under it */
+.explorer-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 0.2em 1.2em; }
+.explorer-row { font: inherit; display: flex; flex-direction: column; align-items: flex-start; gap: 0.2em; min-width: 0; text-align: left; padding: 0.45em 0.5em; border: 0; border-bottom: 1px solid var(--border-soft); background: none; color: var(--text); cursor: pointer; }
+.explorer-row:hover { background: var(--border-soft); }
+.explorer-row-name { max-width: 100%; overflow-wrap: anywhere; font-size: 0.9em; font-weight: 600; padding: 0 6px; border-radius: 3px; background: var(--fbg); color: var(--ffg); border: 1px solid var(--ffg); }
+.explorer-suggestion .explorer-row-name { flex: 0 1 auto; }
+.explorer-row-meta { font-size: 0.8em; color: var(--text-soft); white-space: nowrap; }
+.explorer-row-meta strong { color: var(--text); font-weight: 600; }
+/* "All types": one collapsible group per type */
+.explorer-group { border-bottom: 1px solid var(--border-soft); }
+.explorer-group > summary { display: flex; align-items: center; gap: 0.8em; padding: 0.5em 0.2em; cursor: pointer; list-style: none; }
+.explorer-group > summary::-webkit-details-marker { display: none; }
+.explorer-group > summary::before { content: "▸"; color: var(--text-soft); font-size: 0.8em; transition: transform 120ms; }
+.explorer-group[open] > summary::before { transform: rotate(90deg); }
+.explorer-group > summary:hover { background: var(--border-soft); }
+.explorer-group > .explorer-rows { padding: 0 0 0.8em 1.2em; }
+.explorer-view[hidden], .explorer-list[hidden] { display: none; }
+.explorer-section .graph-node { cursor: pointer; }
+.graph-node text.graph-centre-label { font-size: 13px; font-weight: 700; }
 </style>
 </head>
 <body class="show-type-labels">
@@ -638,6 +696,7 @@ body.entity-panel-open { margin-right: 430px; }
       <h3 id="entity-popup-title">Entity</h3>
       <button class="entity-popup-close" type="button" aria-label="Close">&times;</button>
     </div>
+    <button type="button" class="explore-button" hidden>Show in entity explorer</button>
     <dl class="entity-popup-info"></dl>
     <h4>Found by</h4>
     <div class="entity-popup-sources"></div>
@@ -652,6 +711,7 @@ body.entity-panel-open { margin-right: 430px; }
   const infoEl = popup.querySelector(".entity-popup-info");
   const sourcesEl = popup.querySelector(".entity-popup-sources");
   const closeBtn = popup.querySelector(".entity-popup-close");
+  const exploreBtn = popup.querySelector(".explore-button");
 
   // Labels and annotator order written by html_report.py for this run.
   let CONFIG = {};
@@ -834,6 +894,8 @@ body.entity-panel-open { margin-right: 430px; }
     infoEl.innerHTML = "";
     sourcesEl.innerHTML = "";
     appendInfo("Keyword", data.keyword);
+    exploreBtn.dataset.keyword = data.keyword || "";
+    exploreBtn.hidden = !document.getElementById("entity-explorer");
     appendInfo("Canonical name", data.canonical_name);
     const idLink = databaseLink(data.canonical_id, data.entity_type);
     appendInfo("Canonical id", formatId(data.canonical_id, data.entity_type), idLink ? idLink.url : null);
@@ -893,6 +955,26 @@ body.entity-panel-open { margin-right: 430px; }
     if (event.key === "Escape" && !popup.classList.contains("hidden") && !document.querySelector("dialog[open]")) closePopup();
   });
   closeBtn.addEventListener("click", closePopup);
+
+  // Open an entity in the entity explorer (its script listens for "explore-entity").
+  function explore(keyword) {
+    const detail = { keyword, found: false };
+    document.dispatchEvent(new CustomEvent("explore-entity", { detail }));
+    return detail.found;
+  }
+  exploreBtn.addEventListener("click", () => {
+    closePopup();
+    explore(exploreBtn.dataset.keyword || "");
+  });
+  document.addEventListener("click", (event) => {
+    // a keyword in a Bioconcepts pop-up: close the pop-up and explore the keyword
+    const keyword = event.target.closest(".stats-keyword");
+    if (keyword) {
+      const dialog = keyword.closest("dialog");
+      if (dialog) dialog.close();
+      explore(keyword.textContent);
+    }
+  });
 
   // ---- Filters: redraw the highlights for the annotators and families switched on ----
   const shownSources = new Set();
@@ -994,15 +1076,15 @@ body.entity-panel-open { margin-right: 430px; }
 })();
 </script>
 <script>
-// Entity graph: entities found by the annotators, linked when mentioned in the
-// same sentence (or document). Plain JavaScript and SVG, so the report keeps
-// working offline. Data comes from build_graph_data in html_report.py.
+// Entity explorer: one entity at a time, with the entities it is mentioned with.
+// Data comes from build_entity_data in html_report.py: entities (grouped by ID
+// and text), documents with their sentences, and one row per mention.
 (() => {
-  const section = document.getElementById("entity-graph");
+  const section = document.getElementById("entity-explorer");
   if (!section) return;
   let DATA;
-  try { DATA = JSON.parse(document.getElementById("graph-data").textContent); }
-  catch (err) { console.error("Failed to parse graph data", err); return; }
+  try { DATA = JSON.parse(document.getElementById("explorer-data").textContent); }
+  catch (err) { console.error("Failed to parse explorer data", err); return; }
   let CONFIG = {};
   try { CONFIG = JSON.parse((document.getElementById("report-config") || {}).textContent || "{}"); }
   catch (err) { /* labels fall back to raw names */ }
@@ -1010,17 +1092,22 @@ body.entity-panel-open { margin-right: 430px; }
   const FAMILY_LABELS = CONFIG.family_labels || {};
 
   const NS = "http://www.w3.org/2000/svg";
-  const svg = section.querySelector("svg");
-  const panel = section.querySelector(".graph-panel");
-  const empty = section.querySelector(".graph-empty");
-  const control = (name) => section.querySelector('[data-graph="' + name + '"]');
-  const scopeEl = control("scope"), modeEl = control("mode"), topEl = control("top"), minEl = control("min");
-  const PANEL_HINT = panel.innerHTML;
-  const WIDTH = 900, HEIGHT = 560;
+  const control = (name) => section.querySelector('[data-explorer="' + name + '"]');
+  const searchEl = control("search"), familyEl = control("family"), sourceEl = control("source");
+  const docEl = control("doc"), modeEl = control("mode");
+  const suggestionsEl = section.querySelector(".explorer-suggestions");
+  const listEl = section.querySelector(".explorer-list");
+  const viewEl = section.querySelector(".explorer-view");
+  const navEl = section.querySelector(".explorer-nav");
+  const trailEl = section.querySelector(".explorer-trail");
+  const svg = viewEl.querySelector("svg");
+  const panel = viewEl.querySelector(".graph-panel");
+  const emptyEl = viewEl.querySelector(".graph-empty");
+  const GRAPH_LIMIT = 30, SUGGESTION_LIMIT = 12;
 
-  const positions = new Map();  // node -> {x, y}, kept so the layout stays put between redraws
-  let graph = { nodes: [], links: [], byId: new Map() };
-  let selected = null;
+  let current = null;   // the entity being explored, or null for the list of entities
+  let history = [];     // entities explored before it, for Back
+  let counts = null;    // mentions and contexts for the current filters, see compute()
 
   function el(tag, attrs, text) {
     const node = document.createElementNS(NS, tag);
@@ -1034,242 +1121,306 @@ body.entity-panel-open { margin-right: 430px; }
     if (text !== undefined) node.textContent = text;
     return node;
   }
-  function checked(kind) {
-    const set = new Set();
-    document.querySelectorAll('input[data-filter="' + kind + '"]').forEach((box) => { if (box.checked) set.add(box.value); });
-    return set;
-  }
+  function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
+  function entities(n) { return n + " entit" + (n === 1 ? "y" : "ies"); }
+  function chip(fam) { return html("span", "legend-chip fam-" + fam, FAMILY_LABELS[fam] || fam); }
+  function textKey(text) { return text.split(/\s+/).filter(Boolean).join(" ").toLowerCase(); }
 
-  function build() {
-    const scope = scopeEl.value, mode = modeEl.value;
-    const top = +topEl.value, minTogether = +minEl.value;
-    const sources = checked("source"), families = checked("family");
-    const perNode = new Map();
+  // Mentions, annotators, documents and contexts (sentences or documents) of every
+  // entity, for the annotator and document chosen above.
+  function compute() {
+    const source = sourceEl.value, doc = docEl ? docEl.value : "all", mode = modeEl.value;
+    const places = new Map(), sources = new Map(), docs = new Map(), mentions = new Map();
     const contexts = new Map();
     for (const m of DATA.mentions) {
-      const [n, d, s, src, fam] = m;
-      if (scope !== "all" && d !== +scope) continue;
-      if (!sources.has(src) || !families.has(fam)) continue;
-      let entry = perNode.get(n);
-      if (!entry) { entry = { places: new Set(), sources: new Set(), mentions: [] }; perNode.set(n, entry); }
-      entry.places.add(d + ":" + s + ":" + m[5]);
-      entry.sources.add(src);
-      entry.mentions.push(m);
+      const [e, d, s, src, , a] = m;
+      if (source !== "all" && src !== source) continue;
+      if (doc !== "all" && d !== +doc) continue;
+      if (!places.has(e)) { places.set(e, new Set()); sources.set(e, new Set()); docs.set(e, new Set()); mentions.set(e, []); }
+      places.get(e).add(d + ":" + s + ":" + a);  // several annotators on the same words: one mention
+      sources.get(e).add(src);
+      docs.get(e).add(d);
+      mentions.get(e).push(m);
       const ctx = mode === "sentence" ? d + ":" + s : String(d);
       if (!contexts.has(ctx)) contexts.set(ctx, new Set());
-      contexts.get(ctx).add(n);
+      contexts.get(ctx).add(e);
     }
-    const ranked = [...perNode.entries()].sort((a, b) => b[1].places.size - a[1].places.size || a[0] - b[0]);
-    const kept = ranked.slice(0, top);
-    const nodes = kept.map(([n, entry], rank) => {
-      const info = DATA.nodes[n];
-      const pos = positions.get(n) || {
-        x: WIDTH / 2 + Math.cos(n * 2.39996) * (40 + 6 * Math.sqrt(n)),
-        y: HEIGHT / 2 + Math.sin(n * 2.39996) * (40 + 6 * Math.sqrt(n)),
-      };
-      return { id: n, rank, label: info.label, fam: info.fam, types: info.types, count: entry.places.size,
-               sources: entry.sources, mentions: entry.mentions, x: pos.x, y: pos.y, vx: 0, vy: 0,
-               r: 5 + 3 * Math.sqrt(entry.places.size) };
+    counts = { places, sources, docs, mentions, contexts, mode };
+  }
+  function mentionCount(e) { const p = counts.places.get(e); return p ? p.size : 0; }
+  // The Type filter applies to the entities listed and to the connections, never to the explored entity.
+  function passesType(e) { return familyEl.value === "all" || DATA.entities[e].fam === familyEl.value; }
+
+  // Entities mentioned in the same sentence (or document) as e, most often together first.
+  function connectionsOf(e) {
+    const together = new Map();
+    for (const [ctx, members] of counts.contexts) {
+      if (!members.has(e)) continue;
+      for (const other of members) {
+        if (other === e || !passesType(other)) continue;
+        if (!together.has(other)) together.set(other, []);
+        together.get(other).push(ctx);
+      }
+    }
+    return [...together.entries()]
+      .map(([other, contexts]) => ({ other, contexts }))
+      .sort((x, y) => y.contexts.length - x.contexts.length || mentionCount(y.other) - mentionCount(x.other));
+  }
+
+  // ---- what is shown: the list of entities, or one entity with its graph ----
+  function show() {
+    const exploring = current !== null;
+    listEl.hidden = exploring;
+    viewEl.hidden = !exploring;
+    navEl.hidden = !exploring;
+    if (exploring) { renderTrail(); renderGraph(); showEntity(); }
+    else renderList();
+  }
+  function select(e) {
+    if (current !== null && current !== e) history.push(current);
+    current = e;
+    hideSuggestions();
+    searchEl.value = "";
+    show();
+  }
+  control("back").addEventListener("click", () => { current = history.length ? history.pop() : null; show(); });
+  control("list").addEventListener("click", () => { history = []; current = null; show(); });
+
+  function renderTrail() {
+    trailEl.replaceChildren();
+    const steps = [...history.slice(-4), current];
+    steps.forEach((e, i) => {
+      if (i) trailEl.appendChild(document.createTextNode(" › "));
+      trailEl.appendChild(html("span", i === steps.length - 1 ? "explorer-trail-current" : "", DATA.entities[e].label));
     });
-    const byId = new Map(nodes.map((node) => [node.id, node]));
-    const linkMap = new Map();
-    for (const [ctx, members] of contexts) {
-      const ids = [...members].filter((n) => byId.has(n)).sort((a, b) => a - b);
-      for (let i = 0; i < ids.length; i++) {
-        for (let j = i + 1; j < ids.length; j++) {
-          const key = ids[i] + "|" + ids[j];
-          if (!linkMap.has(key)) linkMap.set(key, { a: byId.get(ids[i]), b: byId.get(ids[j]), contexts: [] });
-          linkMap.get(key).contexts.push(ctx);
-        }
-      }
-    }
-    const links = [...linkMap.values()].filter((link) => link.contexts.length >= minTogether);
-    graph = { nodes, links, byId, mode };
-    if (selected && !(selected.node ? byId.has(selected.node) : linkMap.has(selected.link))) selected = null;
-    layout();
-    render();
   }
 
-  // Force layout in the style of d3-force: circles push each other away (weaker
-  // with distance, ignored beyond 320px), links pull towards a set length (links
-  // of busy entities pull less), circles never overlap, and a pull towards the
-  // centre on each axis keeps separate groups on screen.
-  function layout() {
-    const { nodes, links } = graph;
-    if (!nodes.length) return;
-    const fresh = nodes.some((node) => !positions.has(node.id));
-    const ticks = fresh ? 300 : 120;
-    let alpha = fresh ? 1 : 0.3;
-    const alphaDecay = 1 - Math.pow(0.001, 1 / ticks);
-    const CHARGE = -260, CHARGE_MAX = 320, CENTRE = 0.06, DECAY = 0.4;
-    const degree = new Map();
-    for (const link of links) {
-      degree.set(link.a, (degree.get(link.a) || 0) + 1);
-      degree.set(link.b, (degree.get(link.b) || 0) + 1);
+  // Before an entity is chosen: every entity, with how many times it is mentioned.
+  // With a Type chosen, all entities of that type; with "All types", one group per type.
+  function renderList() {
+    listEl.replaceChildren();
+    const ranked = [...counts.places.keys()].filter(passesType)
+      .sort((a, b) => mentionCount(b) - mentionCount(a) || DATA.entities[a].label.localeCompare(DATA.entities[b].label));
+    if (!ranked.length) { listEl.appendChild(html("p", "hint", "No entities with the current filters.")); return; }
+    const connected = connectionCounts();
+    const fam = familyEl.value;
+    if (fam !== "all") {
+      listEl.appendChild(html("h4", "", (FAMILY_LABELS[fam] || fam) + ": " + entities(ranked.length)));
+      listEl.appendChild(rows(ranked, connected));
+      return;
     }
-    for (const node of nodes) { node.vx = 0; node.vy = 0; }
-    for (let tick = 0; tick < ticks; tick++) {
-      for (const link of links) {
-        const { a, b } = link;
-        const da = degree.get(a), db = degree.get(b);
-        let dx = b.x + b.vx - a.x - a.vx, dy = b.y + b.vy - a.y - a.vy;
-        const d = Math.hypot(dx, dy) || 0.01;
-        const strength = Math.min(1 + 0.25 * (link.contexts.length - 1), 2) / Math.min(da, db);
-        const l = ((d - (45 + a.r + b.r)) / d) * alpha * strength;
-        dx *= l; dy *= l;
-        const bias = da / (da + db);
-        b.vx -= dx * bias; b.vy -= dy * bias;
-        a.vx += dx * (1 - bias); a.vy += dy * (1 - bias);
-      }
-      for (let i = 0; i < nodes.length; i++) {
-        const a = nodes[i];
-        for (let j = i + 1; j < nodes.length; j++) {
-          const b = nodes[j];
-          let dx = b.x - a.x, dy = b.y - a.y;
-          let d2 = dx * dx + dy * dy;
-          if (d2 < 1) { dx = (i - j) * 0.5 || 0.5; dy = 0.5; d2 = dx * dx + dy * dy; }
-          const d = Math.sqrt(d2);
-          if (d < CHARGE_MAX) {
-            const w = (CHARGE * alpha) / d2;
-            a.vx += dx * w; a.vy += dy * w; b.vx -= dx * w; b.vy -= dy * w;
-          }
-          const gap = a.r + b.r + 8;
-          if (d < gap) {
-            const push = ((gap - d) / d) * 0.35;
-            a.vx -= dx * push; a.vy -= dy * push; b.vx += dx * push; b.vy += dy * push;
-          }
-        }
-      }
-      for (const node of nodes) {
-        node.vx += (WIDTH / 2 - node.x) * CENTRE * alpha;
-        node.vy += (HEIGHT / 2 - node.y) * CENTRE * alpha;
-        node.vx *= 1 - DECAY; node.vy *= 1 - DECAY;
-        node.x += node.vx; node.y += node.vy;
-      }
-      alpha += (0 - alpha) * alphaDecay;
+    listEl.appendChild(html("h4", "", "All entities, by type"));
+    listEl.appendChild(html("p", "hint", "Open a type to see its entities, or choose a Type above."));
+    for (const family of Object.keys(FAMILY_LABELS)) {
+      const members = ranked.filter((e) => DATA.entities[e].fam === family);
+      if (!members.length) continue;
+      const group = html("details", "explorer-group");
+      const summary = html("summary");
+      summary.appendChild(html("span", "explorer-row-name fam-" + family, FAMILY_LABELS[family]));
+      const total = members.reduce((sum, e) => sum + mentionCount(e), 0);
+      summary.appendChild(html("span", "explorer-row-meta", entities(members.length) + " · " + plural(total, "mention")));
+      group.appendChild(summary);
+      group.appendChild(rows(members, connected));
+      listEl.appendChild(group);
     }
-    for (const node of nodes) positions.set(node.id, { x: node.x, y: node.y });
+  }
+  // One button per entity: its name, then how many times it is mentioned (in bold), documents and connections.
+  function rows(list, connected) {
+    const box = html("div", "explorer-rows");
+    for (const e of list) {
+      const ent = DATA.entities[e];
+      const row = html("button", "explorer-row");
+      row.type = "button";
+      row.appendChild(html("span", "explorer-row-name fam-" + ent.fam, ent.label));
+      const meta = html("span", "explorer-row-meta");
+      meta.appendChild(html("strong", "", plural(mentionCount(e), "mention")));
+      meta.appendChild(document.createTextNode(" · " + plural(counts.docs.get(e).size, "document")
+        + " · " + plural((connected.get(e) || new Set()).size, "connection")));
+      row.appendChild(meta);
+      row.addEventListener("click", () => select(e));
+      box.appendChild(row);
+    }
+    return box;
+  }
+  // How many entities each entity is mentioned with (all types), in one pass over the contexts.
+  function connectionCounts() {
+    const sets = new Map();
+    for (const members of counts.contexts.values()) {
+      for (const e of members) {
+        if (!sets.has(e)) sets.set(e, new Set());
+        for (const other of members) if (other !== e) sets.get(e).add(other);
+      }
+    }
+    return sets;
   }
 
-  function fitView() {
-    const { nodes } = graph;
-    if (!nodes.length) return;
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const node of nodes) {
-      x0 = Math.min(x0, node.x - node.r); x1 = Math.max(x1, node.x + node.r + 90);
-      y0 = Math.min(y0, node.y - node.r); y1 = Math.max(y1, node.y + node.r);
-    }
-    // never zoom in further than the default size, so a small graph keeps readable labels
-    const pad = 20;
-    const w = Math.max(x1 - x0 + 2 * pad, WIDTH * 0.6), h = Math.max(y1 - y0 + 2 * pad, HEIGHT * 0.6);
-    svg.setAttribute("viewBox", [(x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - h / 2, w, h].join(" "));
-  }
-
-  function linkWidth(link) { return 1 + Math.min(6, Math.log2(link.contexts.length) * 1.6); }
-
-  function render() {
+  // The explored entity in the middle, its connections in a circle around it.
+  function renderGraph() {
     svg.replaceChildren();
-    empty.hidden = graph.nodes.length > 0;
-    if (!graph.nodes.length) { showHint(); return; }
-    fitView();
+    const all = connectionsOf(current);
+    const shown = all.slice(0, GRAPH_LIMIT);
+    emptyEl.hidden = shown.length > 0;
+    const n = shown.length;
+    const ring = n > 16 ? 210 : 170;
+    const outer = n > 16 ? ring * 1.35 : ring;
+    const radius = (e) => Math.min(26, 6 + 3 * Math.sqrt(mentionCount(e)));
+    const width = (times) => 1 + Math.min(6, Math.log2(times) * 1.6);
     const linkLayer = el("g", { class: "graph-links" });
     const nodeLayer = el("g", { class: "graph-nodes" });
-    // with many entities only the most mentioned get a label; the rest show theirs on hover or when linked to the selection
-    const showAllLabels = graph.nodes.length <= 25;
-    for (const link of graph.links) {
-      const line = el("line", { class: "graph-link", "stroke-width": linkWidth(link) });
-      const together = link.contexts.length;
-      line.appendChild(el("title", {}, link.a.label + " and " + link.b.label + ": together in " + together + " "
-        + graph.mode + (together === 1 ? "" : "s")));
-      line.addEventListener("click", (event) => { event.stopPropagation(); select({ link: link.a.id + "|" + link.b.id }); });
-      link.line = line;
+
+    shown.forEach((conn, i) => {
+      const angle = -Math.PI / 2 + (i * 2 * Math.PI) / n;
+      const r = n > 16 && i % 2 ? outer : ring;  // with many connections every other one goes further out, so labels fit
+      conn.x = Math.cos(angle) * r; conn.y = Math.sin(angle) * r; conn.cos = Math.cos(angle);
+      const times = conn.contexts.length;
+      const line = el("line", { class: "graph-link", x1: 0, y1: 0, x2: conn.x.toFixed(1), y2: conn.y.toFixed(1), "stroke-width": width(times) });
+      line.appendChild(el("title", {}, DATA.entities[current].label + " and " + DATA.entities[conn.other].label
+        + ": together in " + plural(times, counts.mode)));
+      line.addEventListener("click", () => showLink(conn));
+      conn.line = line;
       linkLayer.appendChild(line);
-    }
-    for (const node of graph.nodes) {
-      const g = el("g", { class: "graph-node fam-" + node.fam + (showAllLabels || node.rank < 15 ? " labelled" : ""), tabindex: "0", role: "button" });
-      g.appendChild(el("circle", { r: node.r.toFixed(1) }));
-      g.appendChild(el("text", { x: (node.r + 3).toFixed(1), y: "4" }, node.label));
-      g.appendChild(el("title", {}, node.label + " (" + (FAMILY_LABELS[node.fam] || node.fam) + ", " + node.count + " mention" + (node.count === 1 ? "" : "s") + ")"));
-      g.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); select({ node: node.id }); } });
-      g.addEventListener("click", (event) => event.stopPropagation());  // selection happens on pointerup
-      dragNode(g, node);
-      node.g = g;
+    });
+    shown.forEach((conn) => {
+      const ent = DATA.entities[conn.other];
+      const g = node(conn.other, radius(conn.other), conn.cos);
+      g.setAttribute("transform", "translate(" + conn.x.toFixed(1) + "," + conn.y.toFixed(1) + ")");
+      g.appendChild(el("title", {}, ent.label + " (" + plural(mentionCount(conn.other), "mention")
+        + ", together " + plural(conn.contexts.length, "time") + "). Click to explore it."));
+      g.addEventListener("click", () => select(conn.other));
+      g.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); select(conn.other); } });
       nodeLayer.appendChild(g);
-    }
+    });
+    const centre = node(current, radius(current) + 6, null);
+    centre.classList.add("selected");
+    centre.addEventListener("click", showEntity);
+    nodeLayer.appendChild(centre);
+
     svg.appendChild(linkLayer);
     svg.appendChild(nodeLayer);
-    place();
-    applySelection();
+    const halfWidth = outer + 200, halfHeight = outer + 40;
+    svg.setAttribute("viewBox", [-halfWidth, -halfHeight, 2 * halfWidth, 2 * halfHeight].join(" "));
   }
-
-  function place() {
-    for (const link of graph.links) {
-      link.line.setAttribute("x1", link.a.x.toFixed(1)); link.line.setAttribute("y1", link.a.y.toFixed(1));
-      link.line.setAttribute("x2", link.b.x.toFixed(1)); link.line.setAttribute("y2", link.b.y.toFixed(1));
+  // A circle with its name next to it, on the outer side (cos null: the centre, name below it).
+  function node(e, r, cos) {
+    const ent = DATA.entities[e];
+    const g = el("g", { class: "graph-node labelled fam-" + ent.fam, tabindex: "0", role: "button" });
+    g.appendChild(el("circle", { r: r.toFixed(1) }));
+    if (cos === null) {
+      g.appendChild(el("text", { x: "0", y: (r + 15).toFixed(1), "text-anchor": "middle", class: "graph-centre-label" }, ent.label));
+    } else {
+      const right = cos >= -0.01;
+      const name = ent.label.length > 30 ? ent.label.slice(0, 28) + "…" : ent.label;  // full name on hover
+      g.appendChild(el("text", { x: ((right ? 1 : -1) * (r + 4)).toFixed(1), y: "4", "text-anchor": right ? "start" : "end" }, name));
     }
-    for (const node of graph.nodes) node.g.setAttribute("transform", "translate(" + node.x.toFixed(1) + "," + node.y.toFixed(1) + ")");
+    return g;
   }
-
-  function dragNode(g, node) {
-    let start = null;
-    g.addEventListener("pointerdown", (event) => {
-      event.stopPropagation();
-      g.setPointerCapture(event.pointerId);
-      start = { x: event.clientX, y: event.clientY, moved: false };
-    });
-    g.addEventListener("pointermove", (event) => {
-      if (!start) return;
-      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 3) start.moved = true;
-      if (!start.moved) return;
-      const point = svg.createSVGPoint();
-      point.x = event.clientX; point.y = event.clientY;
-      const local = point.matrixTransform(svg.getScreenCTM().inverse());
-      node.x = local.x; node.y = local.y;
-      positions.set(node.id, { x: node.x, y: node.y });
-      place();
-    });
-    g.addEventListener("pointerup", () => {
-      if (start && !start.moved) select({ node: node.id });
-      start = null;
+  function markLink(conn) {
+    svg.querySelectorAll(".graph-link").forEach((line) => {
+      line.classList.toggle("active", !!conn && line === conn.line);
+      line.classList.toggle("dimmed", !!conn && line !== conn.line);
     });
   }
 
-  function select(what) {
-    selected = what;
-    applySelection();
+  // ---- the panel on the right ----
+  function showEntity() {
+    markLink(null);
+    const ent = DATA.entities[current];
+    panel.replaceChildren();
+    panel.appendChild(html("h4", "", ent.label));
+    const meta = html("p", "graph-meta");
+    meta.appendChild(chip(ent.fam));
+    const types = ent.types.filter((type) => type !== FAMILY_LABELS[ent.fam]);
+    if (types.length) meta.appendChild(document.createTextNode(" " + types.join(", ")));
+    panel.appendChild(meta);
+    if (ent.ids.length) {
+      const ids = html("p", "graph-meta", ent.ids.length === 1 ? "ID: " : "IDs: ");
+      ent.ids.forEach((item, i) => {
+        if (i) ids.appendChild(document.createTextNode(", "));
+        if (item.url) {
+          const a = html("a", "", item.id);
+          a.href = item.url; a.target = "_blank"; a.rel = "noopener";
+          ids.appendChild(a);
+        } else ids.appendChild(document.createTextNode(item.id));
+      });
+      panel.appendChild(ids);
+    }
+    const names = ent.names.filter((name) => textKey(name) !== textKey(ent.label));
+    if (names.length) panel.appendChild(html("p", "graph-meta", "Name: " + names.slice(0, 3).join(", ")));
+    if (ent.forms.length) panel.appendChild(html("p", "graph-meta", "Also written as: " + ent.forms.slice(0, 8).join(", ")));
+    const found = [...(counts.sources.get(current) || [])].map((src) => ANNOTATOR_LABELS[src] || src).join(", ");
+    panel.appendChild(html("p", "graph-meta",
+      plural(mentionCount(current), "mention") + " in " + plural((counts.docs.get(current) || new Set()).size, "document")
+      + (found ? ", found by " + found : "")));
+
+    const all = connectionsOf(current);
+    panel.appendChild(html("h5", "", "Connected to " + all.length + " entit" + (all.length === 1 ? "y" : "ies")));
+    if (all.length > GRAPH_LIMIT) panel.appendChild(html("p", "hint", "The graph shows the " + GRAPH_LIMIT + " most frequent."));
+    if (all.length) {
+      const list = html("div", "graph-neighbours");
+      for (const conn of all.slice(0, 60)) {
+        const button = html("button", "graph-neighbour fam-" + DATA.entities[conn.other].fam,
+          DATA.entities[conn.other].label + " · " + conn.contexts.length);
+        button.type = "button";
+        button.title = "Show the " + counts.mode + "s where both are mentioned";
+        button.addEventListener("click", () => showLink(conn));
+        list.appendChild(button);
+      }
+      panel.appendChild(list);
+    }
+    // every sentence where the entity is mentioned
+    appendSentences(sentencesOf([current], null));
   }
 
-  function applySelection() {
-    const nodeId = selected && selected.node !== undefined ? selected.node : null;
-    const linkKey = selected && selected.link ? selected.link : null;
-    const near = new Set();
-    for (const link of graph.links) {
-      const key = link.a.id + "|" + link.b.id;
-      const touches = nodeId !== null ? (link.a.id === nodeId || link.b.id === nodeId) : key === linkKey;
-      if (touches) { near.add(link.a.id); near.add(link.b.id); }
-      link.line.classList.toggle("dimmed", !!selected && !touches);
-      link.line.classList.toggle("active", !!selected && touches);
-    }
-    if (nodeId !== null) near.add(nodeId);
-    for (const node of graph.nodes) {
-      node.g.classList.toggle("dimmed", !!selected && !near.has(node.id));
-      node.g.classList.toggle("near", !!selected && near.has(node.id));
-      node.g.classList.toggle("selected", node.id === nodeId);
-    }
-    if (nodeId !== null) showNode(graph.byId.get(nodeId));
-    else if (linkKey) showLink(graph.links.find((link) => link.a.id + "|" + link.b.id === linkKey));
-    else showHint();
+  // Two connected entities: the sentences (or documents) where both are mentioned.
+  function showLink(conn) {
+    markLink(conn.line ? conn : null);
+    const a = DATA.entities[current], b = DATA.entities[conn.other];
+    panel.replaceChildren();
+    const title = html("h4", "");
+    title.appendChild(html("span", "", a.label));
+    title.appendChild(document.createTextNode(" and "));
+    title.appendChild(html("span", "", b.label));
+    panel.appendChild(title);
+    panel.appendChild(html("p", "graph-meta", "Together in " + plural(conn.contexts.length, counts.mode)));
+    const backButton = html("button", "graph-neighbour fam-" + a.fam, "← " + a.label);
+    backButton.type = "button";
+    backButton.addEventListener("click", showEntity);
+    const exploreButton = html("button", "graph-neighbour fam-" + b.fam, "Explore " + b.label + " →");
+    exploreButton.type = "button";
+    exploreButton.addEventListener("click", () => select(conn.other));
+    panel.appendChild(backButton);
+    panel.appendChild(exploreButton);
+    appendSentences(sentencesOf([current, conn.other], new Set(conn.contexts)));
   }
 
-  function showHint() { panel.innerHTML = PANEL_HINT; }
-
-  // Sentence with the given entities marked, plus a link to its document.
+  // Sentences where these entities are mentioned, limited to the given contexts if any.
+  function sentencesOf(entities, contexts) {
+    const bySentence = new Map();
+    for (const e of entities) {
+      for (const m of counts.mentions.get(e) || []) {
+        const [, d, s, , fam, a, b] = m;
+        if (contexts && !contexts.has(counts.mode === "sentence" ? d + ":" + s : String(d))) continue;
+        const key = d + ":" + s;
+        if (!bySentence.has(key)) bySentence.set(key, { d, s, spans: [] });
+        const spans = bySentence.get(key).spans;
+        if (!spans.some((x) => x[0] === a && x[1] === b)) spans.push([a, b, fam]);
+      }
+    }
+    return [...bySentence.values()].sort((x, y) => x.d - y.d || x.s - y.s);
+  }
+  function appendSentences(list) {
+    const LIMIT = 30;
+    panel.appendChild(html("h5", "", plural(list.length, "sentence")));
+    for (const item of list.slice(0, LIMIT)) panel.appendChild(sentenceBlock(item.d, item.s, item.spans));
+    if (list.length > LIMIT) panel.appendChild(html("p", "hint", "and " + (list.length - LIMIT) + " more"));
+  }
+  // One sentence with the entities marked, plus a link that opens its document.
   function sentenceBlock(d, s, spans) {
     const doc = DATA.docs[d];
     const text = doc.sentences[s] || "";
     const p = html("p", "graph-sentence");
     let position = 0;
-    spans.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+    spans.sort((x, y) => x[0] - y[0] || y[1] - x[1]);
     for (const [a, b, fam] of spans) {
       if (a < position) continue;
       if (a > position) p.appendChild(document.createTextNode(text.slice(position, a)));
@@ -1287,97 +1438,78 @@ body.entity-panel-open { margin-right: 430px; }
     return p;
   }
 
-  // Sentences of these nodes' mentions, limited to the given contexts if any.
-  function sentencesOf(nodes, contexts) {
-    const bySentence = new Map();
-    for (const node of nodes) {
-      for (const m of node.mentions) {
-        const [, d, s, , fam, a, b] = m;
-        if (contexts && !contexts.has(graph.mode === "sentence" ? d + ":" + s : String(d))) continue;
-        const key = d + ":" + s;
-        if (!bySentence.has(key)) bySentence.set(key, { d, s, spans: [] });
-        const spans = bySentence.get(key).spans;
-        if (!spans.some((x) => x[0] === a && x[1] === b)) spans.push([a, b, fam]);
-      }
+  // ---- search box with suggestions ----
+  let suggestions = [], active = -1;
+  function search(query) {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    const found = [];
+    DATA.entities.forEach((ent, e) => {
+      if (!mentionCount(e)) return;
+      const label = ent.label.toLowerCase();
+      let score = -1;
+      if (label === q) score = 0;
+      else if (label.startsWith(q)) score = 1;
+      else if (ent.forms.some((f) => f.toLowerCase().startsWith(q))) score = 2;
+      else if (label.includes(q) || ent.forms.some((f) => f.toLowerCase().includes(q))) score = 3;
+      else if (ent.ids.some((x) => x.id.toLowerCase().includes(q)) || ent.names.some((x) => x.toLowerCase().includes(q))) score = 4;
+      if (score >= 0) found.push([score, e]);
+    });
+    found.sort((x, y) => x[0] - y[0] || mentionCount(y[1]) - mentionCount(x[1]));
+    return found.slice(0, SUGGESTION_LIMIT).map(([, e]) => e);
+  }
+  function renderSuggestions() {
+    suggestionsEl.replaceChildren();
+    if (!searchEl.value.trim()) { hideSuggestions(); return; }
+    if (!suggestions.length) {
+      suggestionsEl.appendChild(html("li", "explorer-suggestion-none", "No entity found"));
     }
-    return [...bySentence.values()].sort((x, y) => x.d - y.d || x.s - y.s);
+    suggestions.forEach((e, i) => {
+      const ent = DATA.entities[e];
+      const li = html("li", "explorer-suggestion" + (i === active ? " active" : ""));
+      li.setAttribute("role", "option");
+      li.appendChild(html("span", "explorer-row-name fam-" + ent.fam, ent.label));
+      const extra = ent.ids.length ? ent.ids[0].id + " · " : "";
+      li.appendChild(html("span", "explorer-row-meta", extra + plural(mentionCount(e), "mention")));
+      li.addEventListener("mousedown", (event) => { event.preventDefault(); select(e); });
+      suggestionsEl.appendChild(li);
+    });
+    suggestionsEl.hidden = false;
   }
-
-  function appendSentences(list) {
-    const LIMIT = 30;
-    panel.appendChild(html("h5", "", list.length + " sentence" + (list.length === 1 ? "" : "s")));
-    for (const item of list.slice(0, LIMIT)) panel.appendChild(sentenceBlock(item.d, item.s, item.spans));
-    if (list.length > LIMIT) panel.appendChild(html("p", "hint", "and " + (list.length - LIMIT) + " more"));
-  }
-
-  function chip(fam) { return html("span", "legend-chip fam-" + fam, FAMILY_LABELS[fam] || fam); }
-
-  function showNode(node) {
-    panel.replaceChildren();
-    panel.appendChild(html("h4", "", node.label));
-    const meta = html("p", "graph-meta");
-    meta.appendChild(chip(node.fam));
-    const types = node.types.filter((type) => type !== FAMILY_LABELS[node.fam]);
-    if (types.length) meta.appendChild(document.createTextNode(" " + types.join(", ")));
-    panel.appendChild(meta);
-    const found = [...node.sources].map((src) => ANNOTATOR_LABELS[src] || src).join(", ");
-    panel.appendChild(html("p", "graph-meta", node.count + " mention" + (node.count === 1 ? "" : "s") + ", found by " + found));
-    const neighbours = graph.links
-      .filter((link) => link.a === node || link.b === node)
-      .map((link) => ({ other: link.a === node ? link.b : link.a, times: link.contexts.length }))
-      .sort((x, y) => y.times - x.times);
-    if (neighbours.length) {
-      panel.appendChild(html("h5", "", "Linked to " + neighbours.length + " entit" + (neighbours.length === 1 ? "y" : "ies")));
-      const list = html("div", "graph-neighbours");
-      for (const { other, times } of neighbours.slice(0, 20)) {
-        const button = html("button", "graph-neighbour fam-" + other.fam, other.label + " · " + times);
-        button.type = "button";
-        button.addEventListener("click", () => select({ link: Math.min(node.id, other.id) + "|" + Math.max(node.id, other.id) }));
-        list.appendChild(button);
-      }
-      panel.appendChild(list);
-    }
-    appendSentences(sentencesOf([node], null));
-  }
-
-  function showLink(link) {
-    panel.replaceChildren();
-    const title = html("h4", "");
-    title.appendChild(html("span", "", link.a.label));
-    title.appendChild(document.createTextNode(" and "));
-    title.appendChild(html("span", "", link.b.label));
-    panel.appendChild(title);
-    const times = link.contexts.length;
-    panel.appendChild(html("p", "graph-meta", "Together in " + times + " " + graph.mode + (times === 1 ? "" : "s")));
-    for (const node of [link.a, link.b]) {
-      const button = html("button", "graph-neighbour fam-" + node.fam, "Show " + node.label);
-      button.type = "button";
-      button.addEventListener("click", () => select({ node: node.id }));
-      panel.appendChild(button);
-    }
-    appendSentences(sentencesOf([link.a, link.b], new Set(link.contexts)));
-  }
-
-  svg.addEventListener("click", () => { if (selected) select(null); });
-
-  let pending = 0;
-  function rebuildSoon() {
-    cancelAnimationFrame(pending);
-    pending = requestAnimationFrame(build);
-  }
-  section.addEventListener("input", (event) => {
-    const name = event.target.dataset && event.target.dataset.graph;
-    if (!name) return;
-    const value = section.querySelector('[data-graph-value="' + name + '"]');
-    if (value) value.textContent = event.target.value;
-    rebuildSoon();
+  function hideSuggestions() { suggestionsEl.hidden = true; active = -1; }
+  searchEl.addEventListener("input", () => { suggestions = search(searchEl.value); active = -1; renderSuggestions(); });
+  searchEl.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (!suggestions.length) return;
+      event.preventDefault();
+      active = (active + (event.key === "ArrowDown" ? 1 : suggestions.length - 1)) % suggestions.length;
+      renderSuggestions();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      if (suggestions.length) select(suggestions[Math.max(active, 0)]);
+    } else if (event.key === "Escape") hideSuggestions();
   });
-  section.addEventListener("change", (event) => { if (event.target.dataset && event.target.dataset.graph) rebuildSoon(); });
-  document.addEventListener("change", (event) => {
-    const box = event.target;
-    if (box.matches && box.matches('input[data-filter="source"], input[data-filter="family"]')) rebuildSoon();
+  searchEl.addEventListener("blur", hideSuggestions);
+
+  // ---- filters ----
+  section.addEventListener("change", (event) => {
+    if (!event.target.dataset || !event.target.dataset.explorer || event.target === searchEl) return;
+    compute();
+    show();
   });
-  build();
+
+  // ---- from the rest of the page: "Show in entity explorer" and Bioconcepts keywords ----
+  // They send an "explore-entity" event with the keyword; detail.found tells them it was found.
+  document.addEventListener("explore-entity", (event) => {
+    const e = DATA.lookup[textKey(event.detail.keyword || "")];
+    if (e === undefined) return;
+    event.detail.found = true;
+    select(e);
+    section.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+
+  compute();
+  show();
 })();
 </script>
 </body>

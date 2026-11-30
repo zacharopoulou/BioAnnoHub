@@ -4,8 +4,8 @@ import json
 import re
 from pathlib import Path
 
-from bio_annotation.report import html_report_v2_path
-from bio_annotation.report.html_report_v2 import build_entity_data, write_html_report_v2
+from bio_annotation.pipeline.output import write_pipeline_output
+from bio_annotation.report.html_report import build_entity_data, write_html_report
 
 
 def _annotation(source: str, text: str, start: int, entity_type: str, canonical_id: str | None = None) -> dict:
@@ -71,8 +71,8 @@ def test_mentions_point_into_their_sentence() -> None:
         assert text in {form.lower() for form in [entity_data["label"], *entity_data["forms"]]}
 
 
-def test_v2_report_has_bioconcepts_popups_and_explorer(tmp_path: Path) -> None:
-    html = write_html_report_v2(_payload(), tmp_path / "results_v2.html").read_text(encoding="utf-8")
+def test_report_has_bioconcepts_popups_and_explorer(tmp_path: Path) -> None:
+    html = write_html_report(_payload(), tmp_path / "results.html").read_text(encoding="utf-8")
     # "Bioconcepts in this run" button, opening the run's Bioconcepts (no distribution tab)
     assert 'data-open-dialog="run-bioconcepts-dialog"' in html
     dialog = re.search(r'<dialog[^>]*id="run-bioconcepts-dialog".*?</dialog>', html, re.S).group(0)
@@ -91,11 +91,13 @@ def test_v2_report_has_bioconcepts_popups_and_explorer(tmp_path: Path) -> None:
     assert 'class="explore-button"' in html  # "Show in entity explorer" in the side bar
 
 
-def test_v2_report_without_annotations(tmp_path: Path) -> None:
-    html = write_html_report_v2({"documents": [], "annotations": []}, tmp_path / "r.html").read_text(encoding="utf-8")
+def test_report_without_annotations(tmp_path: Path) -> None:
+    html = write_html_report({"documents": [], "annotations": []}, tmp_path / "r.html").read_text(encoding="utf-8")
     assert "No documents in this run." in html
     assert 'id="entity-explorer"' not in html
 
 
-def test_v2_report_is_written_next_to_the_first_report() -> None:
-    assert html_report_v2_path(Path("run/results/results.json")) == Path("run/results/results_v2.html")
+def test_pipeline_writes_one_report_as_results_html(tmp_path: Path) -> None:
+    write_pipeline_output(_payload(), tmp_path / "results.json")
+    assert sorted(p.name for p in tmp_path.glob("*.html")) == ["results.html"]
+    assert 'id="entity-explorer"' in (tmp_path / "results.html").read_text(encoding="utf-8")

@@ -12,7 +12,6 @@ from bio_annotation.pipeline.options import RUN_CONFIG_NAME, RUN_INPUTS_DIR
 from bio_annotation.pipeline.output import pipeline_tsv_output_paths
 from bio_annotation.pipeline.progress import _aggregate_annotator_statuses
 from bio_annotation.pipeline_config import PipelineConfig
-from bio_annotation.report import html_report_v2_path
 
 logger = logging.getLogger(__name__)
 
@@ -94,7 +93,6 @@ def build_run_manifest(
                 for name, path in pipeline_tsv_output_paths(output_path).items()
             },
             "html_report": output_path.with_suffix(".html").as_posix(),
-            "html_report_v2": html_report_v2_path(output_path).as_posix(),
         },
     }
 

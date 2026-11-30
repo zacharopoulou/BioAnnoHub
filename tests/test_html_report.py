@@ -4,14 +4,11 @@ import json
 import re
 from pathlib import Path
 
-import pytest
-
-from bio_annotation.report.html_report import (
-    build_canonical_text,
+from bio_annotation.report.common import (
     group_annotations_by_span,
     render_highlighted_text,
-    write_html_report,
 )
+from bio_annotation.report.html_report import write_html_report
 
 
 def sample_payload() -> dict:
@@ -64,11 +61,6 @@ def sample_payload() -> dict:
     }
 
 
-def test_build_canonical_text_joins_with_single_newline() -> None:
-    text = build_canonical_text({"title": "abc", "abstract": "def"})
-    assert text == "abc\ndef"
-
-
 def test_render_highlighted_text_emits_mark_with_data_attribute() -> None:
     text = "PTEN and others"
     annotation = {
@@ -101,7 +93,7 @@ def test_render_highlighted_text_picks_pubtator_over_bern2_for_overlap() -> None
 
 
 def test_format_canonical_id_normalizes_prefix_and_bare_numbers() -> None:
-    from bio_annotation.report.html_report import _format_canonical_id
+    from bio_annotation.report.common import _format_canonical_id
 
     # Prefix casing is unified regardless of the annotator's raw output.
     assert _format_canonical_id("mesh:D009369") == "MESH:D009369"
@@ -176,7 +168,7 @@ def test_title_is_highlighted_in_h2(tmp_path: Path) -> None:
 
 
 def test_compute_stats_counts_unique_positions_not_annotations() -> None:
-    from bio_annotation.report.html_report import _compute_stats
+    from bio_annotation.report.common import _compute_stats
     annotations = [
         {"source": "pubtator3", "span_text": "Glio", "entity_type": "disease", "start": 0, "end": 4},
         {"source": "bern2", "span_text": "Glio", "entity_type": "disease", "start": 0, "end": 4},
@@ -187,8 +179,8 @@ def test_compute_stats_counts_unique_positions_not_annotations() -> None:
     assert stats["disease"] == [("Glio", 2)]
 
 
-def test_run_counts_keep_documents_separate_and_match_distribution() -> None:
-    from bio_annotation.report.html_report import _compute_stats, _render_type_histogram
+def test_run_counts_keep_documents_separate() -> None:
+    from bio_annotation.report.common import _compute_stats
 
     annotations = [
         {"document_id": doc, "source": source, "span_text": "cancer",
@@ -196,7 +188,6 @@ def test_run_counts_keep_documents_separate_and_match_distribution() -> None:
         for doc in ("D1", "D2") for source in ("pubtator3", "bern2")
     ]
     assert _compute_stats(annotations)["disease"] == [("cancer", 2)]
-    assert '<span class="hist-count">2</span>' in _render_type_histogram(annotations)
 
 
 def test_documents_and_comparison_are_expanded(tmp_path: Path) -> None:
@@ -226,7 +217,7 @@ def test_write_html_report_handles_empty_documents(tmp_path: Path) -> None:
 def test_split_no_title_does_not_shift_offsets() -> None:
     # Plain-text doc: Document.text has no "title\n\n" prefix, so offsets index
     # straight into the abstract and must not be rebased.
-    from bio_annotation.report.html_report import _split_annotations_by_region
+    from bio_annotation.report.common import _split_annotations_by_region
 
     ann = [{"start": 3, "end": 8, "entity_type": "gene"}]
     title_anns, abstract_anns = _split_annotations_by_region(ann, 0)
@@ -237,7 +228,7 @@ def test_split_no_title_does_not_shift_offsets() -> None:
 def test_split_with_title_rebases_abstract_by_two() -> None:
     # With a title, Document.text is "title\n\nabstract", so the abstract starts
     # at title_length + 2 and abstract offsets are rebased by that amount.
-    from bio_annotation.report.html_report import _split_annotations_by_region
+    from bio_annotation.report.common import _split_annotations_by_region
 
     ann = [
         {"start": 0, "end": 3, "entity_type": "gene"},       # title region
@@ -309,52 +300,12 @@ def test_spaces_around_a_span_are_not_highlighted(tmp_path: Path) -> None:
 
 
 def test_sentence_spans_split_on_sentence_ends_and_line_breaks() -> None:
-    from bio_annotation.report.html_report import sentence_spans
+    from bio_annotation.report.common import sentence_spans
 
     text = "BRCA1 is a gene.  It causes e.g. cancer in 2 cases. (Rare) forms exist!\nNew line"
     assert [text[a:b] for a, b in sentence_spans(text)] == [
         "BRCA1 is a gene.", "It causes e.g. cancer in 2 cases.", "(Rare) forms exist!", "New line",
     ]
-
-
-def test_graph_data_merges_keywords_and_records_sentences() -> None:
-    from bio_annotation.report.html_report import build_graph_data
-
-    title, abstract = "Tamoxifen in breast cancer", "Tamoxifen  helps. Breast cancer is common."
-    text = f"{title}\n\n{abstract}"
-
-    def ann(span: str, entity_type: str, source: str, nth: int = 0) -> dict:
-        start = -1
-        for _ in range(nth + 1):
-            start = text.index(span, start + 1)
-        return {"document_id": "D1", "source": source, "span_text": span, "entity_type": entity_type,
-                "start": start, "end": start + len(span)}
-
-    data = build_graph_data(
-        [{"document_id": "D1", "pmid": "7", "title": title, "abstract": abstract}],
-        [ann("Tamoxifen", "drug", "pubtator3"), ann("breast cancer", "disease", "pubtator3"),
-         ann("Tamoxifen  ", "drug", "bern2"), ann("Breast cancer", "problem", "clinicalbert")],
-    )
-    assert data["docs"][0]["sentences"] == [title, "Tamoxifen  helps.", "Breast cancer is common."]
-    assert [n["label"] for n in data["nodes"]] == ["Tamoxifen", "breast cancer"]  # case-insensitive merge
-    assert data["nodes"][1]["fam"] == "disease"
-    # [node, document, sentence, annotator, family, start, end] with the span trimmed
-    assert data["mentions"] == [
-        [0, 0, 0, "pubtator3", "drug", 0, 9],
-        [1, 0, 0, "pubtator3", "disease", 13, 26],
-        [0, 0, 1, "bern2", "drug", 0, 9],
-        [1, 0, 2, "clinicalbert", "disease", 0, 13],
-    ]
-
-
-def test_report_has_entity_graph_only_when_there_are_annotations(tmp_path: Path) -> None:
-    html = write_html_report(sample_payload(), tmp_path / "a.html").read_text(encoding="utf-8")
-    assert 'id="entity-graph"' in html and 'id="graph-data"' in html
-    graph_json = re.search(r'<script type="application/json" id="graph-data">(.*?)</script>', html, re.S).group(1)
-    assert json.loads(graph_json)["nodes"]
-
-    empty = {"document_count": 1, "documents": [{"document_id": "D1", "title": "T", "abstract": "A."}], "annotations": []}
-    assert 'id="entity-graph"' not in write_html_report(empty, tmp_path / "b.html").read_text(encoding="utf-8")
 
 
 def test_summary_has_annotator_table_instead_of_legend(tmp_path: Path) -> None:
@@ -376,7 +327,7 @@ def test_summary_has_annotator_table_instead_of_legend(tmp_path: Path) -> None:
 
 
 def test_task_column_shows_the_tasks_of_this_run() -> None:
-    from bio_annotation.report.html_report import _run_tasks
+    from bio_annotation.report.common import _run_tasks
 
     no_linking = {"annotator_settings": {"flair": {"linking": False}}}
     # HunFlair can link to IDs, but not with linking off
@@ -409,10 +360,3 @@ def test_document_bars_use_the_page_hover_popup(tmp_path: Path) -> None:
     assert 'data-tip="' in segment and "data-tip-count=" in segment
     assert "title=" not in segment  # no browser tooltip on top of the page's pop-up
     assert ".seg-tip" in html
-
-
-def test_distribution_opens_from_a_button(tmp_path: Path) -> None:
-    html = write_html_report(sample_payload(), tmp_path / "report.html").read_text(encoding="utf-8")
-    assert 'data-open-dialog="distribution-dialog"' in html
-    dialog = re.search(r'<dialog class="dist-dialog" id="distribution-dialog".*?</dialog>', html, re.S).group(0)
-    assert 'class="type-histogram"' in dialog

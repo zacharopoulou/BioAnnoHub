@@ -6,14 +6,13 @@ import json
 from pathlib import Path
 from typing import Any
 
-from bio_annotation.report import html_report_v2_path, write_html_report, write_html_report_v2
+from bio_annotation.report import write_html_report
 
 def write_pipeline_output(payload: dict[str, Any], output_path: Path) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     write_pipeline_tsv_outputs(payload, output_path)
     write_html_report(payload, output_path.with_suffix(".html"))
-    write_html_report_v2(payload, html_report_v2_path(output_path))
 
 
 def pipeline_tsv_output_paths(output_path: Path) -> dict[str, Path]:
