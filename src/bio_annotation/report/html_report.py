@@ -89,7 +89,7 @@ def _render_body(payload: dict[str, Any]) -> str:
     if len(documents) > 1:
         parts.append(_render_documents_overview(documents, annotations))
     if annotations:
-        parts.append(_render_filter_bar(annotators_used, annotations))
+        parts.append(_render_filter_bar(annotators_used, annotations, extra=_render_export(annotations)))
 
     for document in documents:
         parts.append(_render_document(document, annotations, annotators_used))
@@ -98,6 +98,51 @@ def _render_body(payload: dict[str, Any]) -> str:
 
     parts.append(_render_config(annotators_used, annotations))
     return "\n".join(parts)
+
+
+# Columns of the CSV download; the page fills in the rows for the selected annotators and types.
+EXPORT_COLUMNS = (
+    "document", "annotator", "mention", "start", "end", "entity_type", "type_group",
+    "id", "concept_name", "score",
+)
+
+
+def _render_export(annotations: list[dict[str, Any]]) -> str:
+    """The "Download CSV" button, and every annotation as a row for the page's script.
+
+    Each row starts with its annotator id and type group, which the script filters on."""
+    rows = []
+    for annotation in annotations:
+        source = annotation.get("source") or "unknown"
+        entity_type = annotation.get("entity_type")
+        family = entity_family(entity_type)
+        canonical_id = annotation.get("canonical_id")
+        score = annotation.get("confidence")
+        if score is None:
+            score = annotation.get("normalization_score")
+        rows.append([
+            source,
+            family,
+            annotation.get("document_id"),
+            _ANNOTATOR_LABELS.get(source, source),
+            annotation.get("span_text"),
+            annotation.get("start"),
+            annotation.get("end"),
+            _type_label(entity_type),
+            _FAMILY_LABELS.get(family, family),
+            _format_canonical_id(canonical_id, entity_type) if _is_real_canonical_id(canonical_id) else "",
+            annotation.get("canonical_name"),
+            score,
+        ])
+    # "</" cannot appear inside a <script> element, so escape it in the JSON.
+    payload = json.dumps(_json_safe({"columns": EXPORT_COLUMNS, "rows": rows}), ensure_ascii=False).replace("</", "<\\/")
+    return (
+        '<div class="filter-group export-group">'
+        '<button type="button" class="export-button" id="export-csv" '
+        'title="Download the annotations of the annotators and entity types ticked here">Download CSV</button>'
+        "</div>"
+        f'<script type="application/json" id="export-data">{payload}</script>'
+    )
 
 
 def _dialog(dialog_id: str, title: str, body: str) -> str:

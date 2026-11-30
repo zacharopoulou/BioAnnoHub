@@ -215,6 +215,9 @@ body.show-type-labels mark.entity[data-label]::after {
 /* "All" / "None" next to a filter group */
 .filter-toggle { font: inherit; font-size: 0.85em; padding: 1px 7px; border: 1px solid var(--accent-soft); border-radius: 3px; background: none; color: var(--accent); cursor: pointer; }
 .filter-toggle:hover { background: var(--accent-bg); }
+.export-button { font: inherit; font-size: 0.9em; padding: 0.3em 0.9em; border: 1px solid var(--accent-soft); border-radius: 4px; background: var(--accent-bg); color: var(--accent); cursor: pointer; }
+.export-button:hover:not(:disabled) { background: var(--accent); color: #fff; }
+.export-button:disabled { opacity: 0.5; cursor: default; }
 mark.entity:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .stats-panel {
@@ -1073,6 +1076,82 @@ body.entity-panel-open { margin-right: 430px; }
       box.dispatchEvent(new Event("change", { bubbles: true }));
     });
   });
+
+  // ---- Download CSV: the annotations of the annotators and entity types ticked above ----
+  // Rows come from _render_export in html_report.py: [annotator id, type group, ...CSV columns].
+  const exportButton = document.getElementById("export-csv");
+  let EXPORT = null;
+  try { EXPORT = JSON.parse((document.getElementById("export-data") || {}).textContent || "null"); }
+  catch (err) { console.error("Failed to parse export data", err); }
+  const boxesOf = (kind) => [...document.querySelectorAll('input[data-filter="' + kind + '"]')];
+  function selectedRows() {
+    return EXPORT ? EXPORT.rows.filter((row) => shownSources.has(row[0]) && shownFamilies.has(row[1])) : [];
+  }
+  function updateExportButton() {
+    if (!exportButton) return;
+    const count = selectedRows().length;
+    exportButton.textContent = "Download CSV (" + count + " row" + (count === 1 ? "" : "s") + ")";
+    exportButton.disabled = count === 0;
+  }
+  function csvCell(value) {
+    if (value === null || value === undefined) return "";
+    const text = String(value);
+    return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+  }
+  // results.html -> results.csv, or e.g. results_medcat_disease-drug.csv for a selection.
+  function exportFileName() {
+    const base = decodeURIComponent(location.pathname.split("/").pop() || "").replace(/\.html?$/i, "") || "results";
+    const part = (kind, shown) => (shown.size === boxesOf(kind).length ? "" : "_" + [...shown].sort().join("-"));
+    const name = base + part("source", shownSources) + part("family", shownFamilies);
+    return name.replace(/[^\w.-]+/g, "_").slice(0, 120) + ".csv";
+  }
+  if (exportButton && EXPORT) {
+    exportButton.addEventListener("click", () => {
+      const lines = [EXPORT.columns.join(",")];
+      selectedRows().forEach((row) => lines.push(row.slice(2).map(csvCell).join(",")));
+      // The byte-order mark makes Excel read the file as UTF-8 (accents, Greek letters).
+      const blob = new Blob(["﻿" + lines.join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = exportFileName();
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    });
+  }
+
+  // ---- Remember the filters: reopening this report (same file) shows the same selection ----
+  // Stores the unticked boxes, so annotators or types new to the page start ticked.
+  const STORE_KEY = "bioannohub-filters:" + location.pathname;
+  function saveFilters() {
+    const unticked = (kind) => boxesOf(kind).filter((box) => !box.checked).map((box) => box.value);
+    const labels = boxesOf("labels")[0];
+    const state = { source: unticked("source"), family: unticked("family"), labels: labels ? labels.checked : true };
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
+    catch (err) { /* storage blocked: the selection is just not remembered */ }
+  }
+  function untick(box) {
+    if (!box || !box.checked) return;
+    box.checked = false;
+    box.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); }
+  catch (err) { saved = null; }
+  if (saved) {
+    for (const kind of ["source", "family"]) {
+      (saved[kind] || []).forEach((value) => untick(boxesOf(kind).find((box) => box.value === value)));
+    }
+    if (saved.labels === false) untick(boxesOf("labels")[0]);
+  }
+
+  document.addEventListener("change", (event) => {
+    if (!event.target.matches || !event.target.matches("input[data-filter]")) return;
+    updateExportButton();
+    saveFilters();
+  });
+  updateExportButton();
 })();
 </script>
 <script>

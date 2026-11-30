@@ -360,3 +360,20 @@ def test_document_bars_use_the_page_hover_popup(tmp_path: Path) -> None:
     assert 'data-tip="' in segment and "data-tip-count=" in segment
     assert "title=" not in segment  # no browser tooltip on top of the page's pop-up
     assert ".seg-tip" in html
+
+
+def test_report_has_csv_export_with_one_row_per_annotation(tmp_path: Path) -> None:
+    payload = sample_payload()
+    html = write_html_report(payload, tmp_path / "report.html").read_text(encoding="utf-8")
+    assert 'id="export-csv"' in html
+    data = json.loads(re.search(r'<script type="application/json" id="export-data">(.*?)</script>', html, re.S).group(1))
+    assert data["columns"][:3] == ["document", "annotator", "mention"]
+    assert len(data["rows"]) == len(payload["annotations"])
+    for row, annotation in zip(data["rows"], payload["annotations"]):
+        assert row[0] == annotation["source"]  # annotator id and type group come first, for filtering
+        assert len(row) == 2 + len(data["columns"])
+
+
+def test_report_without_annotations_has_no_csv_export(tmp_path: Path) -> None:
+    html = write_html_report({"documents": [], "annotations": []}, tmp_path / "report.html").read_text(encoding="utf-8")
+    assert 'id="export-csv"' not in html

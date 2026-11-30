@@ -278,8 +278,10 @@ def _render_config(annotators: list[str], annotations: list[dict[str, Any]]) -> 
     return f'<script type="application/json" id="report-config">{payload}</script>'
 
 
-def _render_filter_bar(annotators: list[str], annotations: list[dict[str, Any]]) -> str:
-    """Checkboxes to show or hide highlights per annotator and per entity family."""
+def _render_filter_bar(annotators: list[str], annotations: list[dict[str, Any]], extra: str = "") -> str:
+    """Checkboxes to show or hide highlights per annotator and per entity family.
+
+    `extra` is HTML added as the bar's last group (the report's CSV download button)."""
     present_families = {entity_family(a.get("entity_type")) for a in annotations}
     parts = ['<section class="filter-bar" aria-label="Highlight filters">']
     parts.append(f'<div class="filter-group"><span class="filter-title">Annotators</span>{_select_all_buttons("source")}')
@@ -302,6 +304,8 @@ def _render_filter_bar(annotators: list[str], annotations: list[dict[str, Any]])
         '<div class="filter-group"><label class="filter-chip filter-option">'
         '<input type="checkbox" data-filter="labels" checked> Show type labels</label></div>'
     )
+    if extra:
+        parts.append(extra)
     parts.append("</section>")
     return "\n".join(parts)
 
