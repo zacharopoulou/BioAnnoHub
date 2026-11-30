@@ -1,0 +1,45 @@
+# MedCAT for BioAnnoHub: runs CogStack's MedCATservice image locally on each computer.
+#
+# BioAnnoHub ships no model pack: it is downloaded with the user's own UMLS / SNOMED CT licence.
+# Put it in a folder and name that folder and the pack in tools/medcat/.env (copy .env.example).
+# See tools/medcat/MEDCAT.md.
+#
+#   docker compose -f tools/medcat/docker-compose.yml up -d    # start
+#   docker compose -f tools/medcat/docker-compose.yml ps       # "healthy" = model loaded
+#   docker compose -f tools/medcat/docker-compose.yml down     # stop
+
+name: bioannohub-medcat
+
+services:
+  medcat:
+    # Pinned build of the MedCAT v2 service (it has no version tags).
+    image: ${MEDCAT_IMAGE:-cogstacksystems/medcat-service@sha256:e52831b0bff27ac51c7d10188d6729a24a09b86ee9271e120725c81027086311}
+    ports:
+      - "${MEDCAT_PORT:-5555}:5000"
+    volumes:
+      # Writable: MedCAT unpacks a .zip pack next to it.
+      - "${MEDCAT_MODELS_DIR:?Set MEDCAT_MODELS_DIR in tools/medcat/.env}:/cat/models"
+      - "./:/tools:ro"
+    environment:
+      APP_MEDCAT_MODEL_PACK: "/cat/models/${MEDCAT_MODEL_PACK:?Set MEDCAT_MODEL_PACK in tools/medcat/.env}"
+      APP_MODEL_NAME: "${MEDCAT_MODEL_NAME:-${MEDCAT_MODEL_PACK}}"
+      APP_MODEL_LANGUAGE: "en"
+      APP_CUDA_DEVICE_COUNT: "-1"
+      APP_TORCH_THREADS: "${MEDCAT_THREADS:-4}"
+      MEDCAT_ANNOTATIONS_ENTITY_OUTPUT_MODE: "dict"
+      SERVER_WORKERS: "1"
+      # 0 = never restart the worker; the default (1000 requests) reloads the model mid-run.
+      SERVER_GUNICORN_MAX_REQUESTS: "0"
+      SERVER_WORKER_TIMEOUT: "3600"
+    healthcheck:
+      # The first readiness call loads the model, so it loads at start-up.
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import urllib.request; urllib.request.urlopen('http://localhost:5000/api/health/ready', timeout=20)"
+      interval: 30s
+      timeout: 25s
+      retries: 3
+      start_period: 60m
+    restart: unless-stopped

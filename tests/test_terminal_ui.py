@@ -592,3 +592,42 @@ def test_terminal_results_keep_execution_status_separate_from_filtered_counts(
         "annotations": annotations,
     })
     assert rows == [{"annotator": "BERN2", "status": expected_status, "entity_count": expected_count}]
+
+
+@pytest.mark.parametrize(
+    ("responses", "expected"),
+    [
+        ({"/api/health/live": "ok", "/api/health/ready": "ok"}, "ready"),
+        ({"/api/health/live": "ok", "/api/health/ready": "timeout"}, "loading"),
+        ({"/api/health/live": "ok", "/api/health/ready": 503}, "not_ready"),
+        ({"/api/health/live": "refused"}, "down"),
+        ({"/api/health/live": 404, "/api/info": "ok"}, "ready"),
+        ({"/api/health/live": 404, "/api/info": "refused"}, "down"),
+    ],
+)
+def test_medcat_service_state(monkeypatch, responses, expected) -> None:
+    import io
+    from urllib import error
+
+    from bio_annotation.terminal_ui import medcat_service_state
+
+    class Ok:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return None
+
+    def fake_urlopen(url, timeout=None):
+        outcome = responses[url.removeprefix("http://localhost:5555")]
+        if outcome == "ok":
+            return Ok()
+        if outcome == "timeout":
+            raise TimeoutError("timed out")
+        if outcome == "refused":
+            raise error.URLError(ConnectionRefusedError(10061, "refused"))
+        raise error.HTTPError(url, outcome, "error", hdrs=None, fp=io.BytesIO(b""))
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+
+    assert medcat_service_state("http://localhost:5555/api/process") == expected

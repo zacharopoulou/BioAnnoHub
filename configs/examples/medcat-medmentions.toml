@@ -1,0 +1,20 @@
+# MedCAT on the 2 frequently checked PMIDs. The service should start with the matching pack first
+[input]
+mode = "pmids"
+pmids = ["36403685", "36403686"]
+
+[enrichment]
+sources = []
+
+[annotators]
+enabled = ["medcat"]
+
+[annotators.medcat]
+endpoint = "http://localhost:5555"
+min_acc = 0.3
+
+[filters]
+entity_types = []
+
+[output]
+path = "outputs/medcat/medmentions/results.json"

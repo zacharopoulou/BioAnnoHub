@@ -21,6 +21,7 @@ ANNOTATOR_ASSET_HINTS: dict[str, str] = {
     "apollo": "~740 MB to download if not cached",
     "clinicalbert": "~430 MB to download if not cached",
     "d4data": "~430 MB to download if not cached",
+    "medcat": "waiting for the MedCAT service to load its model pack",
 }
 
 @dataclass(frozen=True)

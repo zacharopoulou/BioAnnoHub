@@ -1,6 +1,8 @@
-"""Names of the 127 UMLS semantic types (UMLS 2018AB, SemanticTypes_2018AB.txt).
+"""Names of the 127 UMLS semantic types (UMLS 2018AB).
 
-MedCAT tags entities with these codes (TUIs); the report shows code and name."""
+Generated from SemanticTypes_2018AB.txt from our MedMentions benchmark work
+(benchmarks/data/medmentions/, not committed). MedCAT tags entities with these
+codes (TUIs); the report shows code and name."""
 
 UMLS_SEMANTIC_TYPE_NAMES: dict[str, str] = {
     "T001": "Organism",

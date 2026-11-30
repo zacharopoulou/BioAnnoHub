@@ -20,6 +20,7 @@ from bio_annotation.report.common import (
     _ANNOTATOR_LABELS,
     _FAMILY_LABELS,
     _anchor_for,
+    _annotator_run_statuses,
     _annotated_text,
     _compute_stats,
     _database_link,
@@ -77,7 +78,15 @@ def _render_body(payload: dict[str, Any]) -> str:
             '<button type="button" class="dist-button" data-open-dialog="run-bioconcepts-dialog">'
             "Bioconcepts in this run</button>"
         )
-        parts.append(_render_annotator_table(annotators_used, annotations, payload.get("pipeline")))
+    # Every annotator of the run gets a row, also those that failed or found nothing.
+    run_statuses = _annotator_run_statuses(payload)
+    pipeline = payload.get("pipeline") or {}
+    annotators_run = sorted(
+        set(annotators_used) | set(run_statuses) | set(pipeline.get("annotators_enabled") or []),
+        key=_source_priority,
+    )
+    if annotators_run:
+        parts.append(_render_annotator_table(annotators_run, annotations, pipeline, run_statuses=run_statuses))
     else:
         parts.append('<p class="meta">Annotators: none</p>')
     parts.append("</div></section>")

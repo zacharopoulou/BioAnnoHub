@@ -413,14 +413,60 @@ def _run_tasks(
     return [task for task in ("NER", "NEN") if task in tasks]
 
 
+def _annotator_run_statuses(payload: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Per annotator: documents run, documents failed, and distinct error messages."""
+    summary: dict[str, dict[str, Any]] = {}
+    for status in (payload.get("annotator_summary") or {}).get("annotators") or []:
+        name = status.get("name") if isinstance(status, dict) else None
+        if not name:
+            continue
+        entry = summary.setdefault(str(name), {"documents": 0, "failed": 0, "errors": []})
+        entry["documents"] += 1
+        if status.get("status") == "failed":
+            entry["failed"] += 1
+            reason = status.get("reason")
+            if reason and reason not in entry["errors"]:
+                entry["errors"].append(str(reason))
+    return summary
+
+
+def _failure_note(run_status: dict[str, Any] | None) -> str:
+    """'Failed: reason' (or 'Failed on 2 of 5 documents: reason'); hover shows the full messages."""
+    if not run_status or not run_status["failed"]:
+        return ""
+    failed, documents = run_status["failed"], run_status["documents"]
+    where = "" if failed == documents else f" on {failed} of {documents} documents"
+    errors = run_status["errors"]
+    reason = f": {errors[0].split('. ', 1)[0].rstrip('.')}." if errors else ""
+    more = f" (+{len(errors) - 1} other error{'s' if len(errors) > 2 else ''})" if len(errors) > 1 else ""
+    title = f' title="{escape(chr(10).join(errors))}"' if errors else ""
+    return f'<p class="run-status failed"{title}>Failed{where}{escape(reason)}{more}</p>'
+
+
+def _annotator_model(source: str, pipeline: dict[str, Any] | None) -> str:
+    """The model a service-based annotator used (MedCAT's model pack), from pipeline.annotator_info."""
+    info = ((pipeline or {}).get("annotator_info") or {}).get(source)
+    if not isinstance(info, dict):
+        return ""
+    model = info.get("service_model")
+    if not model or model == "unknown":
+        return ""
+    version = info.get("service_version")
+    title = f' title="{escape(f"{source} {version}")}"' if version else ""
+    return f'<span class="annotator-model"{title}>{escape(str(model))}</span>'
+
+
 def _render_annotator_table(
     annotators: list[str],
     annotations: list[dict[str, Any]],
     pipeline: dict[str, Any] | None = None,
+    *,
+    run_statuses: dict[str, dict[str, Any]] | None = None,
 ) -> str:
     """One row per annotator of the run: domain, task, entity types found and annotation count.
 
-    `pipeline` is the run's "pipeline" section of results.json (annotator settings, chosen task).
+    `pipeline` is the run's "pipeline" section of results.json (annotator settings, chosen task);
+    `run_statuses` (from _annotator_run_statuses) marks annotators that failed or found nothing.
     """
     types_by_source: dict[str, Counter] = defaultdict(Counter)
     has_ids: set[str] = set()
@@ -440,12 +486,18 @@ def _render_annotator_table(
             f"{escape(_type_label(entity_type))}</span>"
             for entity_type, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
         )
+        failure = _failure_note((run_statuses or {}).get(source))
+        if chips:
+            types_cell = f'<div class="type-chips">{chips}</div>{failure}'
+        else:
+            types_cell = failure or '<p class="run-status">Ran, no entities found</p>'
+        row_class = ' class="annotator-failed"' if failure and not chips else ""
         rows.append(
-            "<tr>"
-            f"<td>{escape(_ANNOTATOR_LABELS.get(source, source))}</td>"
+            f"<tr{row_class}>"
+            f"<td>{escape(_ANNOTATOR_LABELS.get(source, source))}{_annotator_model(source, pipeline)}</td>"
             f"<td>{domain}</td>"
             f'<td class="nowrap">{" + ".join(tasks)}</td>'
-            f'<td><div class="type-chips">{chips}</div></td>'
+            f"<td>{types_cell}</td>"
             f'<td class="num">{sum(counts.values())}</td>'
             "</tr>"
         )

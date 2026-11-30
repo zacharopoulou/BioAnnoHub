@@ -360,3 +360,35 @@ def test_document_bars_use_the_page_hover_popup(tmp_path: Path) -> None:
     assert 'data-tip="' in segment and "data-tip-count=" in segment
     assert "title=" not in segment  # no browser tooltip on top of the page's pop-up
     assert ".seg-tip" in html
+
+
+def _status_report(tmp_path: Path, statuses: list[dict], annotations: list[dict], **pipeline) -> str:
+    payload = sample_payload()
+    payload["annotations"] = annotations
+    payload["annotator_summary"] = {"annotators": statuses}
+    payload["pipeline"] = {"annotators_enabled": sorted({s["name"] for s in statuses}), **pipeline}
+    return write_html_report(payload, tmp_path / "status.html").read_text(encoding="utf-8")
+
+
+def test_annotator_table_shows_failed_and_empty_annotators(tmp_path: Path) -> None:
+    html = _status_report(tmp_path, [
+        {"name": "medcat", "status": "failed",
+         "reason": "No MedCAT service at http://localhost:5555 (connection refused). Start it with: docker compose"},
+        {"name": "pubtator3", "status": "no_annotations", "reason": None},
+    ], [])
+    assert '<tr class="annotator-failed">' in html
+    assert "Failed: No MedCAT service at http://localhost:5555 (connection refused).</p>" in html
+    assert 'title="No MedCAT service at http://localhost:5555 (connection refused). Start it with' in html
+    assert "Ran, no entities found" in html
+
+
+def test_annotator_table_notes_partial_failures_and_the_medcat_model(tmp_path: Path) -> None:
+    annotation = {"document_id": "PMID:1", "source": "medcat", "span_text": "glioma",
+                  "entity_type": "t191", "start": 0, "end": 6}
+    html = _status_report(tmp_path, [
+        {"name": "medcat", "status": "produced_annotations", "reason": None},
+        {"name": "medcat", "status": "failed", "reason": "MedCAT did not answer within 120s."},
+    ], [annotation], annotator_info={"medcat": {"service_model": "UMLS Small", "service_version": "2.4.0"}})
+    assert "Failed on 1 of 2 documents: MedCAT did not answer within 120s." in html
+    assert '<span class="annotator-model" title="medcat 2.4.0">UMLS Small</span>' in html
+    assert '<tr class="annotator-failed">' not in html  # it still found entities

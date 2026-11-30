@@ -21,7 +21,11 @@ from bio_annotation.annotators.d4data import (
     annotate_with_d4data,
 )
 from bio_annotation.annotators.flair import FLAIR_INSTALL_HINT, annotate_with_flair
-from bio_annotation.annotators.medcat import annotate_with_medcat
+from bio_annotation.annotators.medcat import (
+    MedCATServiceError,
+    annotate_with_medcat,
+    check_medcat_service,
+)
 from bio_annotation.annotators.pubtator3 import annotate_with_pubtator3
 from bio_annotation.annotators.scispacy import (
     SCISPACY_MODEL_BY_ANNOTATOR,
@@ -36,7 +40,6 @@ from bio_annotation.deps import (
     ensure_tool_environments,
     extra_installed,
 )
-from bio_annotation.entity_proposal.medcat_proposer import reset_reported_endpoints
 from bio_annotation.entity_proposal.stanza_proposer import (
     STANZA_ANNOTATORS,
     stanza_model_for_annotator,
@@ -124,7 +127,6 @@ def build_pipeline_output(
     enabled_annotators = list(config.annotators)
     annotator_settings = dict(config.annotator_settings)
     _validate_annotators(enabled_annotators)
-    reset_reported_endpoints()
     input_description = resolve_input_description(config)
     corpus_documents = [document_to_dict(document) for document in documents]
     bern2_options = _read_bern2_options(annotator_settings.get("bern2", {}))
@@ -189,6 +191,20 @@ def build_pipeline_output(
             reporter,
             unavailable,
         )
+    # Wait for the MedCAT service to load its model; keep the model details with the results.
+    annotator_info: dict[str, Any] = {}
+    if "medcat" in enabled_annotators and medcat_request_fn is None:
+        medcat_info = _preflight_load(
+            "medcat",
+            lambda: check_medcat_service(
+                medcat_options["endpoint"],
+                startup_timeout=medcat_options["startup_timeout"],
+            ),
+            reporter,
+            unavailable,
+        )
+        if medcat_info:
+            annotator_info["medcat"] = medcat_info
     scispacy_nlps: dict[str, Any] = {}
     if scispacy_responses_by_document is None:
         for annotator in enabled_annotators:
@@ -313,6 +329,7 @@ def build_pipeline_output(
             "mode": "ingestion_only" if not enabled_annotators else "ingestion_and_annotation",
             "annotators_enabled": enabled_annotators,
             "annotator_settings": {name: annotator_settings.get(name, {}) for name in enabled_annotators},
+            "annotator_info": annotator_info,
             "task": config.task,
         },
         "document_count": len(corpus_documents),
@@ -534,12 +551,20 @@ def run_selected_annotators_with_status(
                     model=d4data_options.get("model") if d4data_options else None,
                 )
             elif annotator == "medcat":
-                results[annotator] = annotate_with_medcat(
-                    document,
-                    request_fn=medcat_request_fn,
-                    endpoint=medcat_options.get("endpoint") if medcat_options else None,
-                    min_acc=medcat_options.get("min_acc") if medcat_options else None,
-                )
+                try:
+                    results[annotator] = annotate_with_medcat(
+                        document,
+                        request_fn=medcat_request_fn,
+                        endpoint=medcat_options.get("endpoint") if medcat_options else None,
+                        min_acc=medcat_options.get("min_acc") if medcat_options else None,
+                        timeout=medcat_options.get("timeout") if medcat_options else None,
+                    )
+                except MedCATServiceError as exc:
+                    # Service-level error (no service, model not loaded, wrong URL): it would fail every
+                    # remaining document too, so stop calling MedCAT for the rest of this run.
+                    if exc.fatal and unavailable_annotators is not None:
+                        unavailable_annotators[annotator] = str(exc)
+                    raise
             elif annotator in SCISPACY_ANNOTATOR_SET:
                 options = scispacy_options.get(annotator, {}) if scispacy_options else {}
                 results[annotator] = annotate_with_scispacy(
@@ -811,9 +836,8 @@ def _no_annotations_reason(annotator: str) -> str:
         )
     if annotator == "medcat":
         return (
-            "No annotations returned. Verify the MedCAT service is reachable "
-            "(set annotators.medcat.endpoint or MEDCAT_API_URL) and returned "
-            "entities for this document."
+            "MedCAT ran and found no concepts in this document "
+            "(annotators.medcat.min_acc drops low-confidence matches)."
         )
     if annotator in SCISPACY_ANNOTATOR_SET:
         return (

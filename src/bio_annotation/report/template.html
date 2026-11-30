@@ -515,6 +515,12 @@ body.entity-panel-open { margin-right: 430px; }
 .annotator-table td:first-child { font-weight: 600; white-space: nowrap; }
 .annotator-table .nowrap { white-space: nowrap; }
 .annotator-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.annotator-table .annotator-model { display: block; font-weight: 400; font-size: 0.85em; color: var(--text-muted); }
+.annotator-table .run-status { margin: 0; color: var(--text-muted); font-style: italic; }
+.annotator-table .type-chips + .run-status { margin-top: 0.35em; font-size: 0.92em; }
+.annotator-table .run-status.failed { color: #9b2c2c; font-style: normal; }
+.annotator-table .run-status.failed[title] { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
+.annotator-table tr.annotator-failed td:first-child { color: #9b2c2c; }
 .type-chips { display: flex; flex-wrap: wrap; gap: 3px; }
 .type-chip { font-size: 0.85em; padding: 0 6px; border-radius: 3px; white-space: nowrap; }
 
