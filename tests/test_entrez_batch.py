@@ -9,6 +9,8 @@ import xml.etree.ElementTree as ET
 from bio_annotation.fetch.entrez import EntrezSource
 from bio_annotation.fetch.input import FetchInput
 from bio_annotation.io.readers import _fetch_semantic_scholar, fetch_pubmed_records
+from bio_annotation.preprocessing.document_loader import load_documents_from_pmids
+from bio_annotation.schemas.document import Document
 
 
 def _article(pmid: str, title: str) -> ET.Element:
@@ -92,6 +94,47 @@ def test_fetch_pubmed_records_logs_enrichment_progress(monkeypatch, caplog) -> N
     assert any("PMID 38123457 (2/2): enrichment 1/1 crossref finished" in m for m in messages)
     assert any("Completed enrichments for 1/2 PMID(s)" in m for m in messages)
     assert any("Completed enrichments for 2/2 PMID(s)" in m for m in messages)
+
+
+def test_pmid_loading_batches_europe_pmc_metadata_and_keeps_successful_links(monkeypatch) -> None:
+    pmids = ["38123456", "38123457"]
+    metadata_batches = []
+    link_requests = []
+
+    def fetch_metadata(_self, batch, **_kwargs):
+        metadata_batches.append(tuple(batch))
+        return {"resultList": {"result": [{"pmid": pmid, "citedByCount": 7} for pmid in batch]}}
+
+    def fetch_links(url, **_kwargs):
+        link_requests.append(url)
+        if url.endswith("/references"):
+            return {"referenceList": {"reference": [{"id": "REF-1"}]}}
+        if url.endswith("/citations"):
+            raise TimeoutError("citations endpoint")
+        raise AssertionError(f"Unexpected per-PMID request: {url}")
+
+    monkeypatch.setattr(
+        "bio_annotation.fetch.pubtator3.PubTator3Source.fetch",
+        lambda _self, request: [
+            Document(f"PMID:{pmid}", pmid=pmid, title="Title", source="pubtator3")
+            for pmid in request.pmids
+        ],
+    )
+    monkeypatch.setattr(
+        "urllib.request.urlopen",
+        lambda *_args, **_kwargs: _Response(_batch_xml(*(_article(pmid, "Title") for pmid in pmids))),
+    )
+    monkeypatch.setattr("bio_annotation.clients.europe_pmc.EuropePmcClient.fetch_by_pmids", fetch_metadata)
+    monkeypatch.setattr("bio_annotation.io.readers._fetch_json", fetch_links)
+
+    documents = load_documents_from_pmids(pmids, enrichment_sources=["europe_pmc"])
+
+    assert metadata_batches == [tuple(pmids)]
+    assert [url.rsplit("/", 1)[-1] for url in link_requests] == ["references", "citations"] * 2
+    assert [document.pmid for document in documents] == pmids
+    for document in documents:
+        assert document.metadata["epmc_meta"]["citedByCount"] == 7
+        assert document.metadata["pubmed_record"]["elinks"] == {"epmc_references": [{"id": "REF-1"}]}
 
 
 class _FakeBatchClient:

@@ -111,18 +111,12 @@ def _fetch_pmids_from_pubtator3(
 ) -> list[Document]:
     if not pmids:
         return []
-    from bio_annotation.fetch import (
-        EntrezSource,
-        EuropePmcSource,
-        FetchInput,
-        PubTator3Source,
-        PubtatorFirstOrchestrator,
-    )
+    from bio_annotation.fetch import FetchInput
 
-    orchestrator = PubtatorFirstOrchestrator(
-        pubtator=PubTator3Source(),
-        entrez=EntrezSource(enrichments=tuple(enrichment_sources or ())),
-        europe_pmc=EuropePmcSource(),
+    orchestrator = _build_orchestrator(
+        None,
+        pubtator3_full_text=False,
+        entrez_enrichments=enrichment_sources,
     )
     request = FetchInput.from_pmid_list(pmids)
     sources = ["pubtator3", "entrez", "europe_pmc"] if enrichment_sources else ["pubtator3"]
@@ -317,9 +311,14 @@ def _build_orchestrator(
         PubtatorFirstOrchestrator,
     )
 
+    # Europe PMC article metadata is already fetched in batches by its source.
+    enrichments = tuple(
+        "europe_pmc_links" if source == "europe_pmc" else source
+        for source in entrez_enrichments or ()
+    )
     return PubtatorFirstOrchestrator(
         pubtator=PubTator3Source(full_text=pubtator3_full_text),
-        entrez=EntrezSource(enrichments=tuple(entrez_enrichments or ())),
+        entrez=EntrezSource(enrichments=enrichments),
         europe_pmc=EuropePmcSource(),
         progress=progress,
     )

@@ -511,12 +511,20 @@ def _build_enrichment_bundle(
     progress: tuple[int, int] | None = None,
 ) -> dict[str, Any]:
     requested = set(enrichments or [])
+    include_europe_pmc_metadata = "europe_pmc" in requested
+    if "europe_pmc_links" in requested:
+        requested.add("europe_pmc")
     bundle: dict[str, Any] = {}
     pmid = _clean_optional_text(str(record.get("pmid") or "")) or "unknown"
     operations = [
         ("elinks", lambda: _fetch_elinks(record.get("pmid"), timeout=timeout)),
         ("crossref", lambda: _fetch_crossref(record.get("doi"), timeout=timeout)),
-        ("europe_pmc", lambda: _fetch_europe_pmc(record.get("pmid"), timeout=timeout)),
+        (
+            "europe_pmc",
+            lambda: _fetch_europe_pmc(
+                record.get("pmid"), timeout=timeout, include_metadata=include_europe_pmc_metadata
+            ),
+        ),
         ("semantic_scholar", lambda: _fetch_semantic_scholar(record.get("pmid"), timeout=timeout)),
         ("unpaywall", lambda: _fetch_unpaywall(record.get("doi"), timeout=timeout)),
         ("biorxiv", lambda: _fetch_biorxiv(record.get("doi"), timeout=timeout)),
@@ -618,40 +626,41 @@ def _fetch_crossref(doi: Any, *, timeout: int) -> dict[str, Any]:
     }
 
 
-def _fetch_europe_pmc(pmid: Any, *, timeout: int) -> dict[str, Any]:
+def _fetch_europe_pmc(pmid: Any, *, timeout: int, include_metadata: bool = True) -> dict[str, Any]:
     normalized_pmid = _clean_optional_text(str(pmid) if pmid is not None else None)
     if normalized_pmid is None:
         return {}
-    try:
-        meta_payload = _fetch_json(
-            _EUROPE_PMC_SEARCH_URL,
-            params={
-                "query": f"EXT_ID:{normalized_pmid} AND SRC:MED",
-                "format": "json",
-                "resulttype": "core",
-            },
-            timeout=timeout,
-        )
-        references_payload = _fetch_json(
-            _EUROPE_PMC_REFERENCES_URL.format(pmid=normalized_pmid),
-            params={"format": "json"},
-            timeout=timeout,
-        )
-        citations_payload = _fetch_json(
-            _EUROPE_PMC_CITATIONS_URL.format(pmid=normalized_pmid),
-            params={"format": "json"},
-            timeout=timeout,
-        )
-    except Exception:
-        return {}
+    bundle: dict[str, Any] = {}
+    if include_metadata:
+        try:
+            meta_payload = _fetch_json(
+                _EUROPE_PMC_SEARCH_URL,
+                params={
+                    "query": f"EXT_ID:{normalized_pmid} AND SRC:MED",
+                    "format": "json",
+                    "resulttype": "core",
+                },
+                timeout=timeout,
+            )
+            result_list = meta_payload.get("resultList")
+            results = result_list.get("result") if isinstance(result_list, dict) else None
+            bundle["epmc_meta"] = results[0] if isinstance(results, list) and results else {}
+        except (ValueError, OSError) as exc:
+            logger.warning("Europe PMC metadata failed for PMID %s: %s", normalized_pmid, exc)
 
-    meta_results = meta_payload.get("resultList", {}).get("result", [])
-    meta = meta_results[0] if meta_results else None
-    return {
-        "epmc_meta": meta or {},
-        "epmc_references": references_payload.get("referenceList", {}).get("reference", []),
-        "epmc_citations": citations_payload.get("citationList", {}).get("citation", []),
-    }
+    for kind, url in (("reference", _EUROPE_PMC_REFERENCES_URL), ("citation", _EUROPE_PMC_CITATIONS_URL)):
+        try:
+            payload = _fetch_json(
+                url.format(pmid=normalized_pmid),
+                params={"format": "json"},
+                timeout=timeout,
+            )
+            link_list = payload.get(f"{kind}List")
+            links = link_list.get(kind) if isinstance(link_list, dict) else None
+            bundle[f"epmc_{kind}s"] = links if isinstance(links, list) else []
+        except (ValueError, OSError) as exc:
+            logger.warning("Europe PMC %ss failed for PMID %s: %s", kind, normalized_pmid, exc)
+    return bundle
 
 
 def _fetch_semantic_scholar(pmid: Any, *, timeout: int) -> dict[str, Any]:
