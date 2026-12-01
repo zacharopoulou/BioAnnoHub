@@ -209,13 +209,14 @@ def annotate_with_flair(
             sentence_segments = [(sentence_factory(text), offset) for text, offset in segments]
 
         annotations: list[Annotation] = []
+        active_linkers = tuple(linkers) if linkers is not None else ()
         # Keep the document's title and body as separate Flair inputs. Flair's
         # Sentence reconstruction turns the canonical paragraph separator
         # (\n\n) into spaces, which makes HunFlair's Ab3P preprocessor unable to
         # map its sentence splits back to the input text.
         for sentence, offset in sentence_segments:
             tagger.predict(sentence)
-            for linker in linkers or []:
+            for linker in active_linkers:
                 linker.predict(sentence)
 
             if hasattr(sentence, "get_labels"):

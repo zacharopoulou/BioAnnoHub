@@ -89,12 +89,13 @@ def test_flair_processes_title_and_abstract_separately_and_shifts_body_offsets()
         source="test",
     )
     seen_texts: list[str] = []
+    span = FakeSpan(text="PTEN", start_position=0, end_position=4)
+    link_label = FakeLabel(value="NCBIGene:5728", score=1.0, data_point=span)
 
     class FakeTagger:
         def predict(self, sentence: FakeSentence) -> None:
             sentence.ner_labels = []
             if sentence.text == document.abstract:
-                span = FakeSpan(text="PTEN", start_position=0, end_position=4)
                 sentence.ner_labels = [FakeLabel(value="Gene", score=0.99, data_point=span)]
 
     def sentence_factory(text: str) -> FakeSentence:
@@ -104,12 +105,14 @@ def test_flair_processes_title_and_abstract_separately_and_shifts_body_offsets()
     annotations = annotate_with_flair(
         document,
         tagger=FakeTagger(),
+        linkers=iter([FakeLinker(link_label)]),
         sentence_factory=sentence_factory,
     )
 
     assert seen_texts == [document.title, document.abstract]
     assert len(annotations) == 1
     annotation = annotations[0]
+    assert annotation.canonical_id == "NCBIGene:5728"
     assert annotation.start == len(document.title) + 2
     assert document.text[annotation.start : annotation.end] == annotation.span_text == "PTEN"
 
