@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import sys
+from types import ModuleType
 
 from bio_annotation.annotators.flair import annotate_with_flair
 from bio_annotation.entity_types import normalization_databases
@@ -81,40 +83,43 @@ def test_hunflair_linker_reads_name_metadata_and_keeps_scores_separate() -> None
     assert annotation.normalization_score == 211.5
 
 
-def test_flair_processes_title_and_abstract_separately_and_shifts_body_offsets() -> None:
+def test_flair_preserves_text_for_cross_section_abbreviation_linking(monkeypatch) -> None:
     document = Document(
         document_id="doc1",
-        title="Study of PTEN",
-        abstract="PTEN is a gene.",
+        title="Glioblastoma multiforme (GBM)",
+        abstract="GBM remains difficult to treat.",
         source="test",
     )
-    seen_texts: list[str] = []
-    span = FakeSpan(text="PTEN", start_position=0, end_position=4)
-    link_label = FakeLabel(value="NCBIGene:5728", score=1.0, data_point=span)
 
-    class FakeTagger:
-        def predict(self, sentence: FakeSentence) -> None:
-            sentence.ner_labels = []
-            if sentence.text == document.abstract:
-                sentence.ner_labels = [FakeLabel(value="Gene", score=0.99, data_point=span)]
+    class ReconstructingSentence(FakeSentence):
+        def to_original_text(self) -> str:
+            return self.text.replace("\n", " ")
 
-    def sentence_factory(text: str) -> FakeSentence:
-        seen_texts.append(text)
-        return FakeSentence(text)
+    class AbbreviationLinker:
+        def predict(self, sentence: ReconstructingSentence) -> None:
+            text = sentence.to_original_text()
+            assert text == document.text
+            title, abstract = text.split("\n\n")
+            if title.endswith("Glioblastoma multiforme (GBM)") and abstract.startswith("GBM"):
+                span = sentence.ner_labels[0].data_point
+                sentence.link_labels = [FakeLabel(value="MESH:D005909", score=1.0, data_point=span)]
+
+    flair_data = ModuleType("flair.data")
+    flair_data.Sentence = ReconstructingSentence
+    monkeypatch.setitem(sys.modules, "flair.data", flair_data)
+    body_offset = len(document.title) + 2
+    span = FakeSpan(text="GBM", start_position=body_offset, end_position=body_offset + 3)
 
     annotations = annotate_with_flair(
         document,
-        tagger=FakeTagger(),
-        linkers=iter([FakeLinker(link_label)]),
-        sentence_factory=sentence_factory,
+        tagger=FakeTagger(FakeLabel(value="Disease", score=0.99, data_point=span)),
+        linkers=iter([AbbreviationLinker()]),
     )
 
-    assert seen_texts == [document.title, document.abstract]
-    assert len(annotations) == 1
-    annotation = annotations[0]
-    assert annotation.canonical_id == "NCBIGene:5728"
-    assert annotation.start == len(document.title) + 2
-    assert document.text[annotation.start : annotation.end] == annotation.span_text == "PTEN"
+    (annotation,) = annotations
+    assert annotation.canonical_id == "MESH:D005909"
+    assert annotation.start == body_offset
+    assert document.text[annotation.start : annotation.end] == annotation.span_text == "GBM"
 
 
 def test_hunflair_disease_ids_include_mesh_and_omim() -> None:
