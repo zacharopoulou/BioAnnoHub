@@ -26,9 +26,10 @@ pmids = ["12345678"]
 
 # A. input.source
 
-def test_source_omitted_yields_empty_list(tmp_path: Path) -> None:
+def test_source_omitted_yields_empty_list(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     config = load_pipeline_config(_write_toml(tmp_path, _BASE))
     assert config.fetch_sources == []
+    assert not caplog.records
 
 
 def test_source_as_string_becomes_one_element_list(tmp_path: Path) -> None:
@@ -37,16 +38,37 @@ def test_source_as_string_becomes_one_element_list(tmp_path: Path) -> None:
     assert config.fetch_sources == ["pubtator3"]
 
 
-def test_source_as_list_is_preserved(tmp_path: Path) -> None:
+def test_source_as_list_is_preserved(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     body = _BASE + 'source = ["pubtator3", "entrez"]\n'
     config = load_pipeline_config(_write_toml(tmp_path, body))
     assert config.fetch_sources == ["pubtator3", "entrez"]
+    assert not caplog.records
 
 
-def test_europe_pmc_is_allowed_for_pmid_metadata(tmp_path: Path) -> None:
-    body = _BASE + 'source = "europe_pmc"\n'
+@pytest.mark.parametrize(
+    ("config_input", "source_setting", "expected_sources"),
+    [
+        (_BASE, 'source = ["entrez"]\n', ["entrez"]),
+        (
+            '[input]\nmode = "pmid_file"\npmid_file = "pmids.txt"\n',
+            'source = "europe_pmc"\n',
+            ["europe_pmc"],
+        ),
+    ],
+)
+def test_pmid_metadata_only_source_warns_about_pubtator3_text(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    config_input: str,
+    source_setting: str,
+    expected_sources: list[str],
+) -> None:
+    body = config_input + source_setting
     config = load_pipeline_config(_write_toml(tmp_path, body))
-    assert config.fetch_sources == ["europe_pmc"]
+    assert config.fetch_sources == expected_sources
+    assert len(caplog.records) == 1
+    assert "PubTator3 will still supply all annotation text" in caplog.text
+    assert "PMIDs without usable PubTator3 text will be skipped" in caplog.text
 
 
 def test_source_raw_text_is_rejected(tmp_path: Path) -> None:

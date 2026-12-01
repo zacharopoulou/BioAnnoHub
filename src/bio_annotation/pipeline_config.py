@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import logging
 from pathlib import Path
 import tomllib
 
+
+logger = logging.getLogger(__name__)
 
 SUPPORTED_ENRICHMENT_SOURCES = [
     "elinks",
@@ -212,6 +215,13 @@ def load_pipeline_config(path: Path) -> PipelineConfig:
         text_file=text_file,
         corpus_path=corpus_path,
     )
+    if input_mode in {"pmids", "pmid_file"} and fetch_sources and "pubtator3" not in fetch_sources:
+        logger.warning(
+            "input.source omits 'pubtator3'. PubTator3 will still supply all annotation text. "
+            "The configured sources are used for metadata. PMIDs without usable PubTator3 text "
+            "will be skipped. Add 'pubtator3' to input.source to make the text source explicit."
+        )
+
     return PipelineConfig(
         input_mode=input_mode,
         pmids=pmids,
