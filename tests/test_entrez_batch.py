@@ -129,6 +129,35 @@ def test_entrez_source_splits_bad_batch_and_keeps_good_pmids() -> None:
     assert [len(batch) for batch in client.calls[1:]] == [1, 2, 1, 1]
 
 
+def test_entrez_source_enriches_valid_record_once_after_split(monkeypatch) -> None:
+    requested_batches = []
+    enriched_pmids = []
+    valid_article = _article("38123456", "Valid title")
+    malformed_article = ET.Element("PubmedArticle")
+    articles = {"38123456": valid_article, "38123457": malformed_article}
+
+    def fake_urlopen(request, timeout):
+        pmids = parse_qs(request.data.decode())["id"][0].split(",")
+        requested_batches.append(pmids)
+        return _Response(_batch_xml(*(articles[pmid] for pmid in pmids)))
+
+    def fake_fetch_elinks(pmid, *, timeout):
+        enriched_pmids.append(pmid)
+        return {"related_pmids": []}
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr("bio_annotation.io.readers._fetch_elinks", fake_fetch_elinks)
+    monkeypatch.setattr("bio_annotation.fetch.entrez.time.sleep", lambda _delay: None)
+
+    source = EntrezSource(enrichments=("elinks",))
+    (document,) = source.fetch(FetchInput.from_pmid_list(["38123456", "38123457"]))
+
+    assert requested_batches == [["38123456", "38123457"], ["38123456"], ["38123457"]]
+    assert enriched_pmids == ["38123456"]
+    assert document.pmid == "38123456"
+    assert document.metadata["pubmed_record"]["elinks"] == {"related_pmids": []}
+
+
 def test_entrez_source_retries_only_pmids_omitted_from_response() -> None:
     client = _FakeBatchClient(omit_pmid="2")
     source = EntrezSource(client=client)

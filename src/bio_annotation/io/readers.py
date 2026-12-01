@@ -130,9 +130,7 @@ def fetch_pubmed_records(
         raise ValueError("PubMed returned no article records for the requested PMID batch.")
 
     records: list[dict[str, Any]] = []
-    article_count = len(articles)
-    for index, article in enumerate(articles, start=1):
-        record_started = time.monotonic()
+    for article in articles:
         medline = article.find("MedlineCitation")
         if medline is None:
             raise ValueError("PubMed batch response contains an article without MedlineCitation.")
@@ -140,19 +138,24 @@ def fetch_pubmed_records(
         pmid = _normalize_pmid(_node_text(medline.find("PMID")))
         parsed = _parse_medline_article(medline, pubmed_data)
         parsed["pmid"] = pmid
-        parsed["elinks"] = _build_enrichment_bundle(
-            parsed,
+        records.append(parsed)
+
+    # A parse failure can trigger a split retry. Finish parsing before external calls.
+    article_count = len(records)
+    for index, record in enumerate(records, start=1):
+        record_started = time.monotonic()
+        record["elinks"] = _build_enrichment_bundle(
+            record,
             timeout=timeout,
             enrichments=enrichments,
             progress=(index, article_count),
         )
-        records.append(parsed)
         if enrichments and (index == 1 or index % 25 == 0 or index == article_count):
             logger.info(
                 "Completed enrichments for %d/%d PMID(s); latest PMID %s took %.1fs",
                 index,
                 article_count,
-                pmid,
+                record["pmid"],
                 time.monotonic() - record_started,
             )
 
