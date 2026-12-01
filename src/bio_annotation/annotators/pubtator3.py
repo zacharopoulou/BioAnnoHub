@@ -221,6 +221,10 @@ def _document_pmcid(document: Document) -> str | None:
     return None
 
 
+def has_pubtator3_identifier(document: Document) -> bool:
+    return bool(str(document.pmid or "").strip() or (_document_pmcid(document) or "").strip())
+
+
 def call_pubtator3(
     document: Document,
     *,
@@ -270,5 +274,6 @@ def annotate_with_pubtator3(
 __all__ = [
     "annotate_with_pubtator3",
     "call_pubtator3",
+    "has_pubtator3_identifier",
     "parse_pubtator3_response",
 ]

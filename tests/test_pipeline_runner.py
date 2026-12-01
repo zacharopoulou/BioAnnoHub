@@ -18,6 +18,7 @@ from bio_annotation.annotators.pubtator3 import parse_pubtator3_response
 from bio_annotation.fetch import FetchOrchestrator, PubTator3Source
 from bio_annotation.fetch.input import FetchInput, FetchKind
 from bio_annotation.deps import DISABLE_ENV_VAR
+from bio_annotation.pipeline.progress import describe
 from bio_annotation.schemas.document import Document
 from bio_annotation.pipeline_runner import (
     _aggregate_annotator_statuses,
@@ -35,6 +36,7 @@ from bio_annotation.pipeline_runner import (
 )
 from bio_annotation.schemas.entity import Annotation
 from bio_annotation.schemas.document import Document
+from bio_annotation.terminal_ui import _terminal_annotator_results
 
 
 @dataclass
@@ -248,6 +250,65 @@ def test_pipeline_reuses_pubtator3_fetch_response_for_annotations(tmp_path, monk
     assert passed_responses == [{"documents": response["documents"]}]
     assert payload["annotation_summary"]["annotation_count"] == 1
     assert payload["annotations"][0]["canonical_id"] == "5728"
+
+
+@pytest.mark.parametrize("include_pmcid", [False, True])
+def test_pubtator3_distinguishes_skipped_documents_from_empty_responses(
+    tmp_path, monkeypatch, include_pmcid
+) -> None:
+    config_path = tmp_path / "pipeline.toml"
+    config_path.write_text(
+        f"""
+[input]
+mode = "corpus"
+corpus_path = "{(tmp_path / 'corpus.json').as_posix()}"
+
+[annotators]
+enabled = ["pubtator3"]
+
+[output]
+path = "{(tmp_path / 'runs' / 'results.json').as_posix()}"
+""",
+        encoding="utf-8",
+    )
+    documents = [{"document_id": "local", "title": "Local document"}]
+    if include_pmcid:
+        documents.append({
+            "document_id": "pmc",
+            "title": "PMC document",
+            "metadata": {"pubmed_record": {"pmcid": "PMC1234567"}},
+        })
+    (tmp_path / "corpus.json").write_text(json.dumps({"documents": documents}), encoding="utf-8")
+    requests = []
+
+    def fetch_by_pmcid(_self, pmcids, **_kwargs):
+        requests.append(list(pmcids))
+        return {"documents": []}
+
+    monkeypatch.setattr(
+        "bio_annotation.annotators.pubtator3.PubTator3Client.fetch_publications_by_pmcids",
+        fetch_by_pmcid,
+    )
+    events = []
+    payload = run_pipeline_from_config(config_path, progress=events.append)
+
+    assert requests == ([["PMC1234567"]] if include_pmcid else [])
+    statuses = [document["annotators"][0] for document in payload["document_annotations"]]
+    assert statuses[0]["status"] == "skipped"
+    assert statuses[0]["reason"] == "PubTator3 requires a PMID or PMCID."
+    assert [event.event for event in events] == (["skipped", "start", "done"] if include_pmcid else ["skipped"])
+    assert "PubTator3 skipped on local" in describe(events[0])
+    assert payload["annotator_summary"]["skipped"] == ([] if include_pmcid else ["pubtator3"])
+    manifest = json.loads((tmp_path / "runs" / "latest" / "run_manifest.json").read_text())
+    assert manifest["annotators"][0]["skipped_documents"] == 1
+    expected_status = "no_annotations" if include_pmcid else "skipped"
+    assert manifest["annotators"][0]["status"] == expected_status
+    assert _terminal_annotator_results(payload)[0]["status"] == (
+        "No annotations" if include_pmcid else "Skipped"
+    )
+    if include_pmcid:
+        assert statuses[1]["status"] == "no_annotations"
+        assert statuses[1]["reason"] == "No entities found in this document."
 
 
 def test_run_pipeline_records_annotators_without_results(tmp_path) -> None:
