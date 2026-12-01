@@ -183,6 +183,26 @@ def test_entrez_source_stops_when_singleton_response_has_wrong_pmid() -> None:
     assert client.calls == 1
 
 
+def test_entrez_source_splits_response_with_no_matching_pmids(monkeypatch) -> None:
+    class _MismatchedBatchClient:
+        def __init__(self):
+            self.calls = []
+
+        def fetch_pubmed_many(self, pmids, *, enrichments=None):
+            self.calls.append(pmids)
+            if len(pmids) > 1:
+                assert self.calls == [["1", "2"]], "retry repeated the same batch"
+                return [{"pmid": "999"}]
+            return [{"pmid": pmids[0]}]
+
+    monkeypatch.setattr("bio_annotation.fetch.entrez.time.sleep", lambda _delay: None)
+    client = _MismatchedBatchClient()
+    documents = EntrezSource(client=client).fetch(FetchInput.from_pmid_list(["1", "2"]))
+
+    assert [document.pmid for document in documents] == ["1", "2"]
+    assert client.calls == [["1", "2"], ["1"], ["2"]]
+
+
 def test_semantic_scholar_accepts_null_reference_data(monkeypatch) -> None:
     responses = iter(
         [

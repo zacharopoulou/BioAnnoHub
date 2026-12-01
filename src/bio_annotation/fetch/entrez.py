@@ -178,8 +178,16 @@ class EntrezSource:
             len(pmids),
             len(missing_pmids),
         )
-        missing_documents, stop = self._fetch_batch_with_fallback(missing_pmids, fields)
-        return documents + missing_documents, stop
+        retry_batches = [missing_pmids]
+        if not records_by_pmid:
+            midpoint = len(missing_pmids) // 2
+            retry_batches = [missing_pmids[:midpoint], missing_pmids[midpoint:]]
+        for batch in retry_batches:
+            missing_documents, stop = self._fetch_batch_with_fallback(batch, fields)
+            documents.extend(missing_documents)
+            if stop:
+                return documents, True
+        return documents, False
 
     def _fetch_batch_with_retry(self, pmids: list[str]) -> list[dict[str, Any]]:
         assert self.client is not None
