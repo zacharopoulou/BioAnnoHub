@@ -3,11 +3,14 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, field
 from email.message import Message
+import json
 from typing import Iterable
 from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from bio_annotation.clients.pubtator3 import PubTator3Client
 from bio_annotation.fetch.input import (
     FetchInput,
     FetchKind,
@@ -20,6 +23,7 @@ from bio_annotation.fetch.orchestrator import (
     default_fetch_orchestrator,
     unite_into,
 )
+from bio_annotation.fetch.pubtator3 import PubTator3Source
 from bio_annotation.schemas.document import Document
 
 
@@ -454,6 +458,33 @@ def test_pubtator_first_skips_batch_after_persistent_transient_error(monkeypatch
 
     assert out == []
     assert pubtator.attempts == 3
+
+
+def test_pubtator_first_keeps_successful_http_batches_when_one_fails(monkeypatch, caplog) -> None:
+    calls = []
+
+    def open_batch(request, _timeout):
+        parameters = request.data.decode() if request.data else urlsplit(request.full_url).query
+        pmids = parse_qs(parameters)["pmids"][0].split(",")
+        calls.append(pmids)
+        if pmids == ["3", "4"]:
+            raise HTTPError(request.full_url, 503, "Unavailable", None, None)
+        return json.dumps({
+            "documents": [
+                {"id": pmid, "passages": [{"text": f"Title {pmid}", "infons": {"type": "title"}}]}
+                for pmid in pmids
+            ],
+        }).encode()
+
+    monkeypatch.setattr("bio_annotation.fetch.orchestrator.time.sleep", lambda _delay: None)
+    client = PubTator3Client(opener=open_batch, get_batch_size=1, post_batch_size=2)
+    orchestrator = PubtatorFirstOrchestrator(PubTator3Source(client=client), _StubSource("entrez"))
+
+    documents = orchestrator.fetch(FetchInput.from_pmid_list(["1", "2", "3", "4", "5"]))
+
+    assert [document.pmid for document in documents] == ["1", "2", "5"]
+    assert calls == [["1", "2"], ["3", "4"], ["3", "4"], ["3", "4"], ["5"]]
+    assert "skipping the batch (PMIDs: 3, 4)" in caplog.text
 
 
 # E. Errors

@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from typing import Iterable
 from urllib.error import HTTPError, URLError
 
+from bio_annotation.clients.pubtator3 import PubTator3Client
 from bio_annotation.fetch.entrez import EntrezSource
 from bio_annotation.fetch.europe_pmc import EuropePmcSource
 from bio_annotation.fetch.input import (
@@ -225,7 +226,14 @@ class PubtatorFirstOrchestrator:
                 document_total=len(requested_pmids),
             )
         )
-        returned = self._fetch_pubtator_with_fallback(primary_request, requested_pmids)
+        batches = [requested_pmids]
+        if isinstance(self.pubtator, PubTator3Source) and isinstance(self.pubtator.client, PubTator3Client):
+            batches = self.pubtator.client.publication_batches(requested_pmids)
+        returned = [
+            document
+            for batch in batches
+            for document in self._fetch_pubtator_with_fallback(primary_request, batch)
+        ]
         requested_set = set(requested_pmids)
         by_pmid: dict[str, Document] = {}
         for document in returned:
@@ -385,8 +393,9 @@ class PubtatorFirstOrchestrator:
                 if _is_transient_pubtator_failure(exc):
                     logger.warning(
                         "PubTator3 remained unavailable for a batch of %d PMID(s); "
-                        "skipping the batch: %s",
+                        "skipping the batch (PMIDs: %s): %s",
                         len(pmids),
+                        ", ".join(pmids),
                         exc,
                     )
                     return []
