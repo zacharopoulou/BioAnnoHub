@@ -175,8 +175,10 @@ def test_run_pipeline_from_config_with_pmids(tmp_path) -> None:
     assert "annotations" not in payload["document_annotations"][0]
 
 
-@pytest.mark.parametrize("source", ["pubtator3", "europe_pmc"])
-def test_pipeline_reuses_pubtator3_fetch_response_for_annotations(tmp_path, monkeypatch, source) -> None:
+@pytest.mark.parametrize("source,full_text", [("pubtator3", False), ("europe_pmc", False), ("europe_pmc", True)])
+def test_pipeline_reuses_pubtator3_fetch_response_for_annotations(
+    tmp_path, monkeypatch, source, full_text
+) -> None:
     config_path = tmp_path / "pipeline.toml"
     config_path.write_text(
         "\n".join(
@@ -186,6 +188,9 @@ def test_pipeline_reuses_pubtator3_fetch_response_for_annotations(tmp_path, monk
                 'pmids = ["12345678"]',
                 f'source = "{source}"',
                 'fields = ["title", "abstract"]',
+                "",
+                "[input.pubtator3]",
+                f"full_text = {str(full_text).lower()}",
                 "",
                 "[annotators]",
                 'enabled = ["pubtator3"]',
@@ -213,7 +218,8 @@ def test_pipeline_reuses_pubtator3_fetch_response_for_annotations(tmp_path, monk
                                 "locations": [{"offset": 0, "length": 4}],
                             }
                         ],
-                    }
+                    },
+                    {"text": "Full article body", "infons": {"section_type": "INTRO"}},
                 ],
             }
         ]
@@ -235,7 +241,8 @@ def test_pipeline_reuses_pubtator3_fetch_response_for_annotations(tmp_path, monk
 
     payload = run_pipeline_from_config(config_path)
 
-    assert fetch_calls == [(("12345678",), "biocjson", False)]
+    assert fetch_calls == [(("12345678",), "biocjson", full_text)]
+    assert payload["documents"][0]["full_text"] == ("Full article body" if full_text else None)
     assert payload["annotation_summary"]["annotation_count"] == 1
     assert payload["annotations"][0]["canonical_id"] == "5728"
 
