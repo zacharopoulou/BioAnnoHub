@@ -213,7 +213,7 @@ class PubtatorFirstOrchestrator:
                 raise UnsupportedInputError("Entrez and Europe PMC metadata are available only for PMID inputs.")
             return self.pubtator.fetch(request)
 
-        primary_request = _request_with_pubtator_text_fields(request)
+        primary_request = _request_with_required_pubtator_fields(request)
         requested_pmids = list(dict.fromkeys(request.pmids))
         fetch_started = time.perf_counter()
         reporter(
@@ -453,12 +453,12 @@ def _pubtator_retry_delay(error: Exception, attempt: int) -> float:
     return float(2**attempt)
 
 
-def _request_with_pubtator_text_fields(request: FetchInput) -> FetchInput:
+def _request_with_required_pubtator_fields(request: FetchInput) -> FetchInput:
     fields = request.fields_for("pubtator3")
     if fields is None:
         return request
     fields_per_source = dict(request.fields_per_source or {})
-    fields_per_source["pubtator3"] = fields | {"pmid", "title", "abstract"}
+    fields_per_source["pubtator3"] = fields | {"pmid", "title", "abstract", "annotations"}
     return replace(request, fields_per_source=fields_per_source)
 
 
