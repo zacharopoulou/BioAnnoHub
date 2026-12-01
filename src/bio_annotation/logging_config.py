@@ -7,11 +7,13 @@ LOG_FORMAT = "%(levelname)s:%(name)s:%(message)s"
 
 
 def configure_logging(level: str | int = DEFAULT_LOG_LEVEL) -> None:
+    app_level = _normalize_log_level(level)
     logging.basicConfig(
-        level=_normalize_log_level(level),
+        level=logging.WARNING,
         format=LOG_FORMAT,
         force=True,
     )
+    logging.getLogger("bio_annotation").setLevel(app_level)
 
 
 def _normalize_log_level(level: str | int) -> int:

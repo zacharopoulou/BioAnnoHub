@@ -79,7 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--log-level",
         default=DEFAULT_LOG_LEVEL,
         choices=("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"),
-        help="Diagnostic log level. Default: INFO; DEBUG adds per-provider details.",
+        help="BioAnnoHub log level (default: INFO). DEBUG adds per-provider details.",
     )
     subparsers = parser.add_subparsers(dest="command")
 
