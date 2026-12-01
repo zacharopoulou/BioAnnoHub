@@ -390,10 +390,13 @@ def print_run_config_summary(payload: dict[str, object], output_path: Path | Non
         produced = annotator_summary.get("produced")
         not_produced = annotator_summary.get("not_produced")
         failed = annotator_summary.get("failed")
+        skipped = annotator_summary.get("skipped")
         print(f"Annotators with results: {_format_name_list(produced)}")
         print(f"Annotators without results: {_format_name_list(not_produced)}")
         if failed:
             print(f"Annotators failed: {_format_name_list(failed)}")
+        if skipped:
+            print(f"Annotators skipped: {_format_name_list(skipped)}")
 
 
 def _format_name_list(value: object) -> str:
