@@ -79,7 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--log-level",
         default=DEFAULT_LOG_LEVEL,
         choices=("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"),
-        help="Diagnostic log level. Default: WARNING.",
+        help="BioAnnoHub log level (default: INFO). DEBUG adds per-provider details.",
     )
     subparsers = parser.add_subparsers(dest="command")
 
@@ -155,7 +155,7 @@ Notes:
   Use PubMed field tags such as [MeSH Terms], [Publication Type],
   [Language], and [Date - Publication]. Each --filter is appended
   to the query with AND.
-  Results tagged by PubMed as Retracted Publication are excluded by default.
+  Retracted articles are excluded by PubMed's retraction filter by default.
   Use --include-retracted to allow them when they match your query.
   Separate retraction notices are not excluded.
 """,
@@ -293,12 +293,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "run-config":
         try:
-            config = load_pipeline_config(args.config)
             payload = run_pipeline_from_config(args.config)
         except (RuntimeError, ValueError) as exc:
             print(str(exc), file=sys.stderr)
             return 1
-        print_run_config_summary(payload, config.output_path)
+        print_run_config_summary(payload)
         return 0
 
     if args.command == "search-pmids":
@@ -363,7 +362,7 @@ def print_pubmed_search_progress(event: dict[str, object]) -> None:
         print(f"Collected {collected} PMID(s) so far{suffix}.", file=sys.stderr, flush=True)
 
 
-def print_run_config_summary(payload: dict[str, object], output_path: Path | None) -> None:
+def print_run_config_summary(payload: dict[str, object]) -> None:
     annotation_summary = payload.get("annotation_summary")
     summary = annotation_summary if isinstance(annotation_summary, dict) else {}
     output = payload.get("output")
@@ -376,8 +375,6 @@ def print_run_config_summary(payload: dict[str, object], output_path: Path | Non
     print("Pipeline completed.")
     if isinstance(actual_output_path, str) and actual_output_path:
         print(f"Output written to: {actual_output_path}")
-    elif output_path is not None:
-        print(f"Output written to: {output_path.as_posix()}")
     else:
         print("No output path configured; no JSON file was written.")
 
