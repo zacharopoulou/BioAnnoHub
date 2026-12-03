@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 import sys
 from types import ModuleType
 
+import pytest
+
 from bio_annotation.annotators.flair import annotate_with_flair
 from bio_annotation.entity_types import normalization_databases
 from bio_annotation.schemas.document import Document
@@ -92,6 +94,10 @@ def test_flair_preserves_text_for_cross_section_abbreviation_linking(monkeypatch
     )
 
     class ReconstructingSentence(FakeSentence):
+        @staticmethod
+        def _handle_problem_characters(text: str) -> str:
+            return text
+
         def to_original_text(self) -> str:
             return self.text.replace("\n", " ")
 
@@ -120,6 +126,43 @@ def test_flair_preserves_text_for_cross_section_abbreviation_linking(monkeypatch
     assert annotation.canonical_id == "MESH:D005909"
     assert annotation.start == body_offset
     assert document.text[annotation.start : annotation.end] == annotation.span_text == "GBM"
+
+
+@pytest.mark.parametrize(
+    ("abstract", "mention", "canonical_mention"),
+    [
+        ("A\u200b note about PTEN.", "PTEN", "PTEN"),
+        ("PTEN and P\u200bTEN.", "PTEN", "P\u200bTEN"),
+        ("Breast\ncancer study.", "Breast cancer", "Breast\ncancer"),
+        ("A PTEN study.", "TP53", None),
+    ],
+)
+def test_flair_validates_offsets_against_canonical_text(
+    monkeypatch, abstract, mention, canonical_mention
+) -> None:
+    document = Document(document_id="doc1", title="Study", abstract=abstract)
+
+    class SanitizingSentence(FakeSentence):
+        @staticmethod
+        def _handle_problem_characters(text: str) -> str:
+            return text.replace("\u200b", "")
+
+    flair_data = ModuleType("flair.data")
+    flair_data.Sentence = SanitizingSentence
+    monkeypatch.setitem(sys.modules, "flair.data", flair_data)
+    model_text = SanitizingSentence._handle_problem_characters(document.text).replace("\n", " ")
+    start = model_text.rfind(mention) if canonical_mention is not None else model_text.index("PTEN")
+    span = FakeSpan(mention, start, start + len(mention))
+    annotation, = annotate_with_flair(
+        document, tagger=FakeTagger(FakeLabel(value="Gene", score=1.0, data_point=span))
+    )
+
+    if canonical_mention is None:
+        assert annotation.start is None and annotation.end is None
+        assert annotation.span_text == mention
+    else:
+        assert annotation.start == document.text.rindex(canonical_mention)
+        assert document.text[annotation.start : annotation.end] == annotation.span_text == canonical_mention
 
 
 def test_hunflair_disease_ids_include_mesh_and_omim() -> None:

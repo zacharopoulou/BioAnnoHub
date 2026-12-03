@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Callable, Iterable
 
-from bio_annotation.entity_proposal._shared import make_annotation
+from bio_annotation.entity_proposal._shared import align_span_offsets, make_annotation
 from bio_annotation.schemas.document import Document
 from bio_annotation.schemas.entity import Annotation
 
@@ -14,6 +15,44 @@ FLAIR_INSTALL_HINT = (
 
 SpanKey = tuple[int | None, int | None, str]
 LinkInfo = tuple[str | None, str | None, Any]
+
+
+@dataclass(frozen=True)
+class _FlairTextAlignment:
+    model_text: str
+    canonical_positions: list[int]
+
+
+def _canonical_flair_span(
+    document: Document,
+    span: Any,
+    text: str,
+    alignment: _FlairTextAlignment | None,
+) -> tuple[str, int | None, int | None]:
+    try:
+        start = int(span.start_position)
+        end = int(span.end_position)
+    except (AttributeError, TypeError, ValueError):
+        return text, None, None
+
+    canonical_text = document.text
+    model_text = alignment.model_text if alignment is not None else canonical_text
+    if not (0 <= start < end <= len(model_text)):
+        return text, None, None
+    if model_text[start:end].split() != text.split():
+        return text, None, None
+
+    if alignment is not None:
+        positions = alignment.canonical_positions
+        if end > len(positions):
+            return text, None, None
+        start, end = positions[start], positions[end - 1] + 1
+
+    canonical_span = canonical_text[start:end].strip()
+    offsets = align_span_offsets(canonical_text, canonical_span, start, end)
+    if not canonical_span or offsets is None:
+        return text, None, None
+    return canonical_span, *offsets
 
 
 def _extract_flair_label(span: Any) -> tuple[Any, Any]:
@@ -93,6 +132,7 @@ def parse_flair_spans(
     spans: Iterable[Any],
     *,
     link_labels: Iterable[Any] | None = None,
+    alignment: _FlairTextAlignment | None = None,
 ) -> list[Annotation]:
     annotations: list[Annotation] = []
     links_by_span = _flair_links_by_span(link_labels)
@@ -107,15 +147,17 @@ def parse_flair_spans(
             _span_key(span),
             (None, None, None),
         )
+        span_text, start, end = _canonical_flair_span(document, span, text, alignment)
 
         annotations.append(
             make_annotation(
                 document=document,
                 source="flair",
-                span_text=text,
+                span_text=span_text,
                 entity_type=label,
-                start=getattr(span, "start_position", None),
-                end=getattr(span, "end_position", None),
+                start=start,
+                end=end,
+                infer_missing_offsets=False,
                 canonical_id=canonical_id,
                 canonical_name=canonical_name,
                 confidence=score,
@@ -138,6 +180,7 @@ def parse_flair_labels(
     labels: Iterable[Any],
     *,
     link_labels: Iterable[Any] | None = None,
+    alignment: _FlairTextAlignment | None = None,
 ) -> list[Annotation]:
     annotations: list[Annotation] = []
     links_by_span = _flair_links_by_span(link_labels)
@@ -152,15 +195,17 @@ def parse_flair_labels(
             _span_key(span),
             (None, None, None),
         )
+        span_text, start, end = _canonical_flair_span(document, span, text, alignment)
 
         annotations.append(
             make_annotation(
                 document=document,
                 source="flair",
-                span_text=text,
+                span_text=span_text,
                 entity_type=getattr(label, "value", None),
-                start=getattr(span, "start_position", None),
-                end=getattr(span, "end_position", None),
+                start=start,
+                end=end,
+                infer_missing_offsets=False,
                 canonical_id=canonical_id,
                 canonical_name=canonical_name,
                 confidence=getattr(label, "score", None),
@@ -171,7 +216,7 @@ def parse_flair_labels(
     return annotations
 
 
-def _make_flair_sentence(text: str) -> Any:
+def _make_flair_sentence(text: str) -> tuple[Any, _FlairTextAlignment | None]:
     from flair.data import Sentence
 
     class DocumentSentence(Sentence):
@@ -179,7 +224,23 @@ def _make_flair_sentence(text: str) -> Any:
             # Ab3P needs the verbatim text, including the title/body separator.
             return text
 
-    return DocumentSentence(text)
+    sentence = DocumentSentence(text)
+    # Flair 0.15.1 computes token positions after normalizing problem characters.
+    normalize = Sentence._handle_problem_characters
+    model_text = normalize(text)
+    if model_text == text:
+        return sentence, None
+
+    normalize_character = lru_cache(maxsize=None)(normalize)
+    positions: list[int] = []
+    model_parts: list[str] = []
+    for index, character in enumerate(text):
+        part = normalize_character(character)
+        positions.extend([index] * len(part))
+        model_parts.append(part)
+    if "".join(model_parts) != model_text:
+        positions = []
+    return sentence, _FlairTextAlignment(model_text, positions)
 
 
 def annotate_with_flair(
@@ -206,11 +267,12 @@ def annotate_with_flair(
 
         if sentence_factory is None:
             try:
-                sentence = _make_flair_sentence(text)
+                sentence, alignment = _make_flair_sentence(text)
             except ImportError:
                 return []
         else:
             sentence = sentence_factory(text)
+            alignment = None
 
         tagger.predict(sentence)
         for linker in linkers or ():
@@ -220,9 +282,10 @@ def annotate_with_flair(
                 document,
                 _get_sentence_labels(sentence, "ner"),
                 link_labels=_get_sentence_labels(sentence, "link"),
+                alignment=alignment,
             )
         if hasattr(sentence, "get_spans"):
-            return parse_flair_spans(document, sentence.get_spans("ner"))
+            return parse_flair_spans(document, sentence.get_spans("ner"), alignment=alignment)
         return []
 
     return []
