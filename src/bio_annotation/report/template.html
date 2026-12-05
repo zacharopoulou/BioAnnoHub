@@ -1110,7 +1110,7 @@ body.entity-panel-open { margin-right: 430px; }
       const lines = [EXPORT.columns.join(",")];
       selectedRows().forEach((row) => lines.push(row.slice(2).map(csvCell).join(",")));
       // The byte-order mark makes Excel read the file as UTF-8 (accents, Greek letters).
-      const blob = new Blob(["﻿" + lines.join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" });
+      const blob = new Blob([String.fromCharCode(0xFEFF) + lines.join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" });
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
       link.download = exportFileName();
