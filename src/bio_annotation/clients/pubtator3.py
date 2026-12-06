@@ -61,6 +61,15 @@ class PubTator3Client:
     get_batch_size: int = DEFAULT_GET_BATCH_SIZE
     post_batch_size: int = DEFAULT_POST_BATCH_SIZE
 
+    def publication_batches(self, identifiers: Iterable[str]) -> list[list[str]]:
+        """Group identifiers so each batch fits one export request."""
+        cleaned = _clean_identifiers(identifiers)
+        if not cleaned:
+            return []
+        if len(cleaned) <= self.get_batch_size:
+            return [cleaned]
+        return _chunked(cleaned, self.post_batch_size)
+
     def fetch_publications_by_pmids(
         self,
         pmids: Iterable[str],
@@ -94,21 +103,18 @@ class PubTator3Client:
         concepts: Iterable[str] | None,
         full: bool = False,
     ) -> Any:
-        cleaned_identifiers = _clean_identifiers(identifiers)
-        if not cleaned_identifiers:
+        batches = self.publication_batches(identifiers)
+        if not batches:
             return {"documents": []} if format == "biocjson" else ""
 
         cleaned_concepts = _clean_identifiers(concepts or [])
         if format == "biocjson" and cleaned_concepts:
             raise ValueError("PubTator3 concepts filtering is not supported with biocjson export.")
 
-        if len(cleaned_identifiers) <= self.get_batch_size:
-            payloads = [self._fetch_export_batch(identifier_type, cleaned_identifiers, format=format, concepts=cleaned_concepts, full=full)]
-        else:
-            payloads = [
-                self._fetch_export_batch(identifier_type, batch, format=format, concepts=cleaned_concepts, full=full)
-                for batch in _chunked(cleaned_identifiers, self.post_batch_size)
-            ]
+        payloads = [
+            self._fetch_export_batch(identifier_type, batch, format=format, concepts=cleaned_concepts, full=full)
+            for batch in batches
+        ]
 
         if format == "biocjson":
             return _merge_biocjson_payloads(payloads)
