@@ -113,5 +113,28 @@ def test_failed_partly_failed_and_skipped_annotators_show_why(tmp_path: Path) ->
     assert "Ran, no entities found" not in html
 
 
+def test_partial_skips_are_shown_with_their_count_and_reason(tmp_path: Path) -> None:
+    skip = "PubTator3 requires a PMID or PMCID."
+    annotations = [_annotation("bern2", "CAT", _at("CAT", 0), "gene", "NCBIGene:847")]
+    html = _report(
+        tmp_path,
+        [
+            # skipped on one document, ran and found nothing on the other
+            _status("pubtator3", "skipped", skip),
+            _status("pubtator3", "no_annotations"),
+            # skipped on one document, found entities on the other
+            _status("bern2", "skipped", "No text."),
+            _status("bern2", "produced_annotations"),
+            # skipped on one document, failed on the other
+            _status("flair", "skipped", "No text."),
+            _status("flair", "failed", "Model not downloaded"),
+        ],
+        annotations,
+    )
+    assert f"Skipped on 1 of 2 documents: {skip} Ran, no entities found" in html
+    assert "Skipped on 1 of 2 documents: No text.</p>" in html
+    assert "Failed on 1 of 2 documents: Model not downloaded. Skipped on 1 of 2 documents: No text." in html
+
+
 def test_report_without_configured_annotators_says_none(tmp_path: Path) -> None:
     assert "Annotators: none" in _report(tmp_path, [])

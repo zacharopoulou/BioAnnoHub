@@ -439,21 +439,35 @@ def _annotator_run_statuses(payload: dict[str, Any]) -> dict[str, dict[str, Any]
 
 
 def _run_note(run: dict[str, Any] | None, annotation_count: int) -> tuple[str, bool]:
-    """The note shown under an annotator's entity types, and whether it failed everywhere."""
+    """The note shown under an annotator's entity types, and whether it failed everywhere.
+
+    Failures, skips and "no entities found" are all shown when they happen together,
+    e.g. "Skipped on 1 of 2 documents: <reason>. Ran, no entities found".
+    """
     if not run:
         return "", False
-    reasons = "; ".join(run["reasons"])
-    if run["failed"] and run["failed"] == run["documents"]:
-        where = "" if run["documents"] == 1 else f' on all {run["documents"]} documents'
-        return f"Failed{where}" + (f": {reasons}" if reasons else ""), True
+    total = run["documents"] + run["skipped"]
+
+    def part(label: str, count: int, reasons: list[str]) -> str:
+        if total == 1:
+            where = ""
+        elif count == total:
+            where = f" on all {total} documents"
+        else:
+            where = f" on {count} of {total} documents"
+        return f"{label}{where}" + (f": {'; '.join(reasons)}" if reasons else "")
+
+    notes = []
     if run["failed"]:
-        return f'Failed on {run["failed"]} of {run["documents"]} documents' + (f": {reasons}" if reasons else ""), False
-    if not run["documents"] and run["skipped"]:
-        skip_reasons = "; ".join(run["skip_reasons"])
-        return "Skipped" + (f": {skip_reasons}" if skip_reasons else ""), False
-    if not annotation_count:
-        return "Ran, no entities found", False
-    return "", False
+        notes.append(part("Failed", run["failed"], run["reasons"]))
+    if run["skipped"]:
+        notes.append(part("Skipped", run["skipped"], run["skip_reasons"]))
+    if not annotation_count and run["documents"] > run["failed"]:
+        notes.append("Ran, no entities found")
+    failed_everywhere = bool(run["failed"]) and run["failed"] == run["documents"]
+    # reasons often end with a full stop already: don't add a second one
+    text = " ".join(note if note.endswith(".") or i == len(notes) - 1 else note + "." for i, note in enumerate(notes))
+    return text, failed_everywhere
 
 
 def _render_annotator_table(
