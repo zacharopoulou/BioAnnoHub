@@ -21,6 +21,7 @@ from bio_annotation.report.common import (
     _FAMILY_LABELS,
     _anchor_for,
     _annotated_text,
+    _annotator_run_statuses,
     _compute_stats,
     _database_link,
     _format_canonical_id,
@@ -62,6 +63,12 @@ def _render_body(payload: dict[str, Any]) -> str:
     annotators_used = sorted(
         {a.get("source") for a in annotations if a.get("source")}, key=_source_priority
     )
+    # the table lists every configured annotator, also those that failed or found nothing
+    run_statuses = _annotator_run_statuses(payload)
+    configured = (payload.get("annotator_summary") or {}).get("configured") or []
+    annotators_run = sorted(
+        set(annotators_used) | {str(name) for name in configured} | set(run_statuses), key=_source_priority
+    )
     total_annotations = summary.get("annotation_count", len(annotations))
     document_count = payload.get("document_count", len(documents))
 
@@ -77,7 +84,10 @@ def _render_body(payload: dict[str, Any]) -> str:
             '<button type="button" class="dist-button" data-open-dialog="run-bioconcepts-dialog">'
             "Bioconcepts in this run</button>"
         )
-        parts.append(_render_annotator_table(annotators_used, annotations, payload.get("pipeline")))
+    if annotators_run:
+        parts.append(
+            _render_annotator_table(annotators_run, annotations, payload.get("pipeline"), run_statuses=run_statuses)
+        )
     else:
         parts.append('<p class="meta">Annotators: none</p>')
     parts.append("</div></section>")
@@ -206,31 +216,20 @@ def _id_key(canonical_id: Any, entity_type: str | None) -> str:
 def build_entity_data(documents: list[dict[str, Any]], annotations: list[dict[str, Any]]) -> dict[str, Any]:
     """Entities, documents and mentions for the entity explorer.
 
-    Mentions are grouped into entities by their text (case and extra spaces ignored)
-    and by their ID: two mentions with the same ID, or the same text, are the same
-    entity. So "BRCA1" and "breast cancer type 1 protein", both NCBIGene:672, are one
-    entity, and so is an annotator's "BRCA1" without an ID.
+    Mentions with an ID are grouped by that ID, whatever text they were written with:
+    "BRCA1" and "breast cancer type 1 protein", both NCBIGene:672, are one entity.
+    Different IDs stay different entities, even with the same text (CAT the gene and
+    CAT the species). A mention without an ID joins the entity of its text (case and
+    extra spaces ignored) only when that text has exactly one ID in the run; otherwise
+    it is grouped with the other ID-less mentions of the same text.
 
     Each mention is [entity, document, sentence, annotator, family, start, end],
     with start and end inside the sentence, so the page can mark it.
     """
     docs: list[dict[str, Any]] = []
-    raw_mentions: list[tuple[str, list[Any], dict[str, Any], str]] = []
-
-    # union-find over text and ID keys: everything joined by a mention is one entity
-    parent: dict[str, str] = {}
-
-    def find(key: str) -> str:
-        parent.setdefault(key, key)
-        while parent[key] != key:
-            parent[key] = parent[parent[key]]
-            key = parent[key]
-        return key
-
-    def union(a: str, b: str) -> None:
-        root_a, root_b = find(a), find(b)
-        if root_a != root_b:
-            parent[root_b] = root_a
+    # (text key, ID key or None, mention, annotation, surface)
+    raw_mentions: list[tuple[str, str | None, list[Any], dict[str, Any], str]] = []
+    ids_of_text: dict[str, set[str]] = {}
 
     for document in documents:
         document_id = document.get("document_id")
@@ -256,13 +255,17 @@ def build_entity_data(documents: list[dict[str, Any]], annotations: list[dict[st
                 if not surface:
                     continue
                 text_key = _text_key(surface)
-                find(text_key)
+                id_key = None
                 if _is_real_canonical_id(annotation.get("canonical_id")):
-                    union(text_key, _id_key(annotation.get("canonical_id"), annotation.get("entity_type")))
+                    id_key = _id_key(annotation.get("canonical_id"), annotation.get("entity_type"))
+                ids_of_text.setdefault(text_key, set())
+                if id_key:
+                    ids_of_text[text_key].add(id_key)
                 sentence = max(bisect_right(starts, start) - 1, 0)
                 sentence_start, sentence_end = spans[sentence]
                 raw_mentions.append((
                     text_key,
+                    id_key,
                     [
                         doc_number,
                         first_sentence + sentence,
@@ -284,15 +287,22 @@ def build_entity_data(documents: list[dict[str, Any]], annotations: list[dict[st
             }
         )
 
+    def group_key(text_key: str, id_key: str | None) -> str:
+        if id_key:
+            return id_key
+        text_ids = ids_of_text[text_key]
+        return next(iter(text_ids)) if len(text_ids) == 1 else text_key
+
     entity_of_root: dict[str, int] = {}
+    mentions_of_text: dict[str, Counter] = {}
     forms: list[Counter] = []
     families: list[Counter] = []
     types: list[set[str]] = []
     ids: list[dict[str, str | None]] = []
     names: list[Counter] = []
     mentions: list[list[Any]] = []
-    for text_key, mention, annotation, surface in raw_mentions:
-        root = find(text_key)
+    for text_key, id_key, mention, annotation, surface in raw_mentions:
+        root = group_key(text_key, id_key)
         if root not in entity_of_root:
             entity_of_root[root] = len(forms)
             forms.append(Counter())
@@ -301,6 +311,7 @@ def build_entity_data(documents: list[dict[str, Any]], annotations: list[dict[st
             ids.append({})
             names.append(Counter())
         entity = entity_of_root[root]
+        mentions_of_text.setdefault(text_key, Counter())[entity] += 1
         entity_type = annotation.get("entity_type")
         forms[entity][surface] += 1
         families[entity][mention[3]] += 1
@@ -326,8 +337,9 @@ def build_entity_data(documents: list[dict[str, Any]], annotations: list[dict[st
                 "names": [name for name, _ in names[entity].most_common(5)],
             }
         )
-    # text keys of every entity, so a highlight or a Bioconcepts keyword can find its entity
-    lookup = {key[2:]: entity_of_root[find(key)] for key in parent if key.startswith("t:") and find(key) in entity_of_root}
+    # text of every entity, so a highlight or a Bioconcepts keyword can find its entity;
+    # a text with several entities (CAT the gene and the species) opens the most mentioned
+    lookup = {key[2:]: counter.most_common(1)[0][0] for key, counter in mentions_of_text.items()}
     return {"docs": docs, "entities": entities, "mentions": mentions, "lookup": lookup}
 
 

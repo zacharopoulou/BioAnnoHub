@@ -413,14 +413,61 @@ def _run_tasks(
     return [task for task in ("NER", "NEN") if task in tasks]
 
 
+def _annotator_run_statuses(payload: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """How each annotator's run went, from the per-document statuses in results.json
+    (annotator_summary.annotators): documents run, failed and skipped, and the reasons."""
+    statuses: dict[str, dict[str, Any]] = {}
+    for status in (payload.get("annotator_summary") or {}).get("annotators") or []:
+        name = status.get("name")
+        if not name:
+            continue
+        entry = statuses.setdefault(
+            str(name), {"documents": 0, "failed": 0, "skipped": 0, "reasons": [], "skip_reasons": []}
+        )
+        reason = str(status.get("reason") or "").strip()
+        if status.get("status") == "skipped":
+            entry["skipped"] += 1
+            if reason and reason not in entry["skip_reasons"]:
+                entry["skip_reasons"].append(reason)
+            continue
+        entry["documents"] += 1
+        if status.get("status") == "failed":
+            entry["failed"] += 1
+            if reason and reason not in entry["reasons"]:
+                entry["reasons"].append(reason)
+    return statuses
+
+
+def _run_note(run: dict[str, Any] | None, annotation_count: int) -> tuple[str, bool]:
+    """The note shown under an annotator's entity types, and whether it failed everywhere."""
+    if not run:
+        return "", False
+    reasons = "; ".join(run["reasons"])
+    if run["failed"] and run["failed"] == run["documents"]:
+        where = "" if run["documents"] == 1 else f' on all {run["documents"]} documents'
+        return f"Failed{where}" + (f": {reasons}" if reasons else ""), True
+    if run["failed"]:
+        return f'Failed on {run["failed"]} of {run["documents"]} documents' + (f": {reasons}" if reasons else ""), False
+    if not run["documents"] and run["skipped"]:
+        skip_reasons = "; ".join(run["skip_reasons"])
+        return "Skipped" + (f": {skip_reasons}" if skip_reasons else ""), False
+    if not annotation_count:
+        return "Ran, no entities found", False
+    return "", False
+
+
 def _render_annotator_table(
     annotators: list[str],
     annotations: list[dict[str, Any]],
     pipeline: dict[str, Any] | None = None,
+    *,
+    run_statuses: dict[str, dict[str, Any]] | None = None,
 ) -> str:
     """One row per annotator of the run: domain, task, entity types found and annotation count.
 
     `pipeline` is the run's "pipeline" section of results.json (annotator settings, chosen task).
+    `run_statuses` (from _annotator_run_statuses) adds a note when an annotator failed, was
+    skipped, or ran and found nothing, so those annotators are listed too.
     """
     types_by_source: dict[str, Counter] = defaultdict(Counter)
     has_ids: set[str] = set()
@@ -440,12 +487,15 @@ def _render_annotator_table(
             f"{escape(_type_label(entity_type))}</span>"
             for entity_type, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
         )
+        note, failed = _run_note((run_statuses or {}).get(source), sum(counts.values()))
+        note_html = f'<p class="run-status{" failed" if "Failed" in note else ""}">{escape(note)}</p>' if note else ""
+        row_class = ' class="annotator-failed"' if failed else ""
         rows.append(
-            "<tr>"
+            f"<tr{row_class}>"
             f"<td>{escape(_ANNOTATOR_LABELS.get(source, source))}</td>"
             f"<td>{domain}</td>"
             f'<td class="nowrap">{" + ".join(tasks)}</td>'
-            f'<td><div class="type-chips">{chips}</div></td>'
+            f'<td><div class="type-chips">{chips}</div>{note_html}</td>'
             f'<td class="num">{sum(counts.values())}</td>'
             "</tr>"
         )

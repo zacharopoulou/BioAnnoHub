@@ -516,6 +516,9 @@ body.entity-panel-open { margin-right: 430px; }
 .annotator-table .nowrap { white-space: nowrap; }
 .annotator-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .type-chips { display: flex; flex-wrap: wrap; gap: 3px; }
+.run-status { margin: 0.2em 0 0; font-size: 0.92em; color: var(--text-muted); }
+.run-status.failed { color: #b42318; }
+tr.annotator-failed td:first-child { color: #b42318; }
 .type-chip { font-size: 0.85em; padding: 0 6px; border-radius: 3px; white-space: nowrap; }
 
 /* Entity type distribution: a button in the summary opens it as a pop-up */
@@ -704,6 +707,20 @@ body.entity-panel-open { margin-right: 430px; }
 </div>
 
 <script>
+// Offsets come from Python, which counts characters. JavaScript counts UTF-16 units,
+// where an emoji such as 🧬 takes two. textCutter(text) returns cut(start, end) that
+// takes Python offsets, so 🧬 PTEN with offsets 2-6 gives "PTEN".
+function textCutter(text) {
+  const chars = [...text];
+  if (chars.length === text.length) return (start, end) => text.slice(start, end);
+  return (start, end) => chars.slice(start, end).join("");
+}
+// A mention of the entity explorer is [entity, document, sentence, annotator, family, start, end].
+// Several annotators on the exact same span count as one mention; different spans stay apart.
+function mentionKey(m) {
+  const [, d, s, , , start, end] = m;
+  return d + ":" + s + ":" + start + ":" + end;
+}
 (() => {
   const popup = document.getElementById("entity-popup");
   if (!popup) return;
@@ -1006,10 +1023,11 @@ body.entity-panel-open { margin-right: 430px; }
     for (const it of visible) {
       if (it.s >= lastEnd) { chosen.push(it); lastEnd = it.e; }
     }
+    const cut = textCutter(text);
     const frag = document.createDocumentFragment();
     let position = 0;
     for (const it of chosen) {
-      if (it.s > position) appendPlain(frag, text.slice(position, it.s));
+      if (it.s > position) appendPlain(frag, cut(position, it.s));
       const mark = document.createElement("mark");
       mark.className = "entity entity-" + it.type;
       mark.dataset.family = it.fam;
@@ -1017,11 +1035,11 @@ body.entity-panel-open { margin-right: 430px; }
       mark.dataset.entity = JSON.stringify(it.p);
       mark.tabIndex = 0;
       mark.setAttribute("role", "button");
-      mark.textContent = text.slice(it.s, it.e);
+      mark.textContent = cut(it.s, it.e);
       frag.appendChild(mark);
       position = it.e;
     }
-    if (position < text.length) appendPlain(frag, text.slice(position));
+    appendPlain(frag, cut(position));
     container.replaceChildren(frag);
   }
   function redrawAll() {
@@ -1133,11 +1151,11 @@ body.entity-panel-open { margin-right: 430px; }
     const places = new Map(), sources = new Map(), docs = new Map(), mentions = new Map();
     const contexts = new Map();
     for (const m of DATA.mentions) {
-      const [e, d, s, src, , a] = m;
+      const [e, d, s, src] = m;
       if (source !== "all" && src !== source) continue;
       if (doc !== "all" && d !== +doc) continue;
       if (!places.has(e)) { places.set(e, new Set()); sources.set(e, new Set()); docs.set(e, new Set()); mentions.set(e, []); }
-      places.get(e).add(d + ":" + s + ":" + a);  // several annotators on the same words: one mention
+      places.get(e).add(mentionKey(m));
       sources.get(e).add(src);
       docs.get(e).add(d);
       mentions.get(e).push(m);
@@ -1419,15 +1437,17 @@ body.entity-panel-open { margin-right: 430px; }
     const doc = DATA.docs[d];
     const text = doc.sentences[s] || "";
     const p = html("p", "graph-sentence");
+    const cut = textCutter(text);
     let position = 0;
     spans.sort((x, y) => x[0] - y[0] || y[1] - x[1]);
     for (const [a, b, fam] of spans) {
       if (a < position) continue;
-      if (a > position) p.appendChild(document.createTextNode(text.slice(position, a)));
-      p.appendChild(html("mark", "graph-term fam-" + fam, text.slice(a, b)));
+      if (a > position) p.appendChild(document.createTextNode(cut(position, a)));
+      p.appendChild(html("mark", "graph-term fam-" + fam, cut(a, b)));
       position = b;
     }
-    if (position < text.length) p.appendChild(document.createTextNode(text.slice(position)));
+    const rest = cut(position);
+    if (rest) p.appendChild(document.createTextNode(rest));
     if (DATA.docs.length > 1 || doc.pmid) {
       const link = html("a", "graph-doc", doc.pmid ? "PMID " + doc.pmid : doc.title);
       link.href = "#" + doc.anchor;
