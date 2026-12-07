@@ -60,7 +60,7 @@ def annotator_spinner() -> Iterator[ProgressReporter]:
                     status.update(Text(describe(event), style="muted"))
                 else:
                     # Printed above the spinner so outcomes survive the run.
-                    style = "warning" if event.event == "error" else "ok"
+                    style = "warning" if event.event in {"error", "skipped"} else "ok"
                     console.print(Text(describe(event), style=style))
 
             yield report

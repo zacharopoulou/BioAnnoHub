@@ -17,6 +17,7 @@ from bio_annotation.cli import main
 from bio_annotation.fetch import FetchOrchestrator
 from bio_annotation.fetch.input import FetchInput, FetchKind
 from bio_annotation.deps import DISABLE_ENV_VAR
+from bio_annotation.pipeline.progress import describe
 from bio_annotation.schemas.document import Document
 from bio_annotation.pipeline_runner import (
     _aggregate_annotator_statuses,
@@ -34,6 +35,7 @@ from bio_annotation.pipeline_runner import (
 )
 from bio_annotation.schemas.entity import Annotation
 from bio_annotation.schemas.document import Document
+from bio_annotation.terminal_ui import _terminal_annotator_results
 
 
 @dataclass
@@ -247,6 +249,65 @@ def test_pipeline_reuses_pubtator3_fetch_response_for_annotations(
     assert payload["annotations"][0]["canonical_id"] == "5728"
 
 
+@pytest.mark.parametrize("include_pmcid", [False, True])
+def test_pubtator3_distinguishes_skipped_documents_from_empty_responses(
+    tmp_path, monkeypatch, include_pmcid
+) -> None:
+    config_path = tmp_path / "pipeline.toml"
+    config_path.write_text(
+        f"""
+[input]
+mode = "corpus"
+corpus_path = "{(tmp_path / 'corpus.json').as_posix()}"
+
+[annotators]
+enabled = ["pubtator3"]
+
+[output]
+path = "{(tmp_path / 'runs' / 'results.json').as_posix()}"
+""",
+        encoding="utf-8",
+    )
+    documents = [{"document_id": "local", "title": "Local document"}]
+    if include_pmcid:
+        documents.append({
+            "document_id": "pmc",
+            "title": "PMC document",
+            "metadata": {"pubmed_record": {"pmcid": "PMC1234567"}},
+        })
+    (tmp_path / "corpus.json").write_text(json.dumps({"documents": documents}), encoding="utf-8")
+    requests = []
+
+    def fetch_by_pmcid(_self, pmcids, **_kwargs):
+        requests.append(list(pmcids))
+        return {"documents": []}
+
+    monkeypatch.setattr(
+        "bio_annotation.annotators.pubtator3.PubTator3Client.fetch_publications_by_pmcids",
+        fetch_by_pmcid,
+    )
+    events = []
+    payload = run_pipeline_from_config(config_path, progress=events.append)
+
+    assert requests == ([["PMC1234567"]] if include_pmcid else [])
+    statuses = [document["annotators"][0] for document in payload["document_annotations"]]
+    assert statuses[0]["status"] == "skipped"
+    assert statuses[0]["reason"] == "PubTator3 requires a PMID or PMCID."
+    assert [event.event for event in events] == (["skipped", "start", "done"] if include_pmcid else ["skipped"])
+    assert "PubTator3 skipped on local" in describe(events[0])
+    assert payload["annotator_summary"]["skipped"] == ([] if include_pmcid else ["pubtator3"])
+    manifest = json.loads((tmp_path / "runs" / "latest" / "run_manifest.json").read_text())
+    assert manifest["annotators"][0]["skipped_documents"] == 1
+    expected_status = "no_annotations" if include_pmcid else "skipped"
+    assert manifest["annotators"][0]["status"] == expected_status
+    assert _terminal_annotator_results(payload)[0]["status"] == (
+        "No annotations" if include_pmcid else "Skipped"
+    )
+    if include_pmcid:
+        assert statuses[1]["status"] == "no_annotations"
+        assert statuses[1]["reason"] == "No entities found in this document."
+
+
 def test_run_pipeline_records_annotators_without_results(tmp_path) -> None:
     config_path = tmp_path / "pipeline.toml"
     config_path.write_text(
@@ -295,15 +356,118 @@ def test_run_pipeline_records_annotators_without_results(tmp_path) -> None:
             "name": "bern2",
             "status": "no_annotations",
             "annotation_count": 0,
-            "reason": "No annotations returned. Verify the Bern2 service is reachable and returned entities for this document.",
+            "reason": "No entities found in this document.",
         },
         {
             "name": "flair",
             "status": "no_annotations",
             "annotation_count": 0,
-            "reason": "No annotations returned. The Flair model may be unavailable/not cached, or it found no entities.",
+            "reason": "No entities found in this document.",
         },
     ]
+
+
+def test_clinicalbert_empty_result_after_successful_load_is_no_entities(
+    tmp_path, monkeypatch
+) -> None:
+    config_path = tmp_path / "pipeline.toml"
+    config_path.write_text(
+        "\n".join(
+            [
+                "[input]",
+                'mode = "pmids"',
+                'pmids = ["12345678"]',
+                "",
+                "[enrichment]",
+                "sources = []",
+                "",
+                "[annotators]",
+                'enabled = ["clinicalbert"]',
+                "",
+                "[filters]",
+                "entity_types = []",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "bio_annotation.pipeline.runner.validate_optional_annotator_dependencies",
+        lambda config, **kwargs: {},
+    )
+    monkeypatch.setattr(
+        "bio_annotation.pipeline_runner._load_clinicalbert_pipeline",
+        lambda model: lambda text: [],
+    )
+    events = []
+
+    payload = run_pipeline_from_config(
+        config_path,
+        pmid_fetcher=lambda pmid: {
+            "pmid": pmid,
+            "title": "PTEN regulates glioblastoma",
+            "abstract": "PTEN is important in glioblastoma.",
+        },
+        progress=events.append,
+    )
+
+    assert any(event.phase == "preflight" and event.event == "done" for event in events)
+    assert _without_durations(payload["document_annotations"][0]["annotators"]) == [
+        {
+            "name": "clinicalbert",
+            "status": "no_annotations",
+            "annotation_count": 0,
+            "reason": "No entities found in this document.",
+        }
+    ]
+
+
+def test_clinicalbert_model_load_failure_reports_error_and_setup_hint(
+    tmp_path, monkeypatch
+) -> None:
+    config_path = tmp_path / "pipeline.toml"
+    config_path.write_text(
+        "\n".join(
+            [
+                "[input]",
+                'mode = "pmids"',
+                'pmids = ["12345678"]',
+                "",
+                "[enrichment]",
+                "sources = []",
+                "",
+                "[annotators]",
+                'enabled = ["clinicalbert"]',
+                "",
+                "[filters]",
+                "entity_types = []",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "bio_annotation.pipeline.runner.validate_optional_annotator_dependencies",
+        lambda config, **kwargs: {},
+    )
+
+    def fail_to_load(_model):
+        raise OSError("model config is missing")
+
+    monkeypatch.setattr(
+        "bio_annotation.pipeline_runner._load_clinicalbert_pipeline", fail_to_load
+    )
+    payload = run_pipeline_from_config(
+        config_path,
+        pmid_fetcher=lambda pmid: {
+            "pmid": pmid,
+            "title": "PTEN regulates glioblastoma",
+            "abstract": "PTEN is important in glioblastoma.",
+        },
+    )
+
+    status = payload["document_annotations"][0]["annotators"][0]
+    assert status["status"] == "failed"
+    assert "model config is missing" in status["reason"]
+    assert "uv sync --extra clinicalbert" in status["reason"]
 
 
 def test_cli_run_config_outputs_payload(tmp_path, monkeypatch) -> None:
@@ -731,7 +895,10 @@ def test_run_pipeline_skips_annotator_after_failed_preflight(tmp_path, monkeypat
                 "name": "flair",
                 "status": "failed",
                 "annotation_count": 0,
-                "reason": "hunflair2 download failed",
+                "reason": (
+                    "hunflair2 download failed. The Flair annotator requires the optional "
+                    "Flair dependency. Install it with: uv sync --extra flair"
+                ),
             }
         ]
 
