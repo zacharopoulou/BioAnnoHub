@@ -135,7 +135,6 @@ def _build_document(
         }
         if pmcid:
             metadata["pmcid"] = pmcid
-        full_text = body_text if with_full_text and body_text else None
         out_title, out_abstract = title, abstract
     else:
         metadata = {}
@@ -145,17 +144,13 @@ def _build_document(
             metadata["pubtator3_payload"] = {"documents": [raw]}
         out_title = title if "title" in fields else ""
         out_abstract = abstract if "abstract" in fields else ""
-        if with_full_text and "full_text" in fields and body_text:
-            full_text = body_text
-        else:
-            full_text = None
 
     return Document(
         document_id=f"PMID:{pmid}",
         pmid=pmid,
         title=out_title,
         abstract=out_abstract,
-        full_text=full_text,
+        full_text=body_text if with_full_text and body_text else None,
         source="pubtator3",
         metadata=metadata,
     )

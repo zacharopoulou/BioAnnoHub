@@ -19,8 +19,7 @@ def _skip_live_retraction_lookup(monkeypatch):
     monkeypatch.setattr("bio_annotation.pipeline.runner.find_retracted_pmids", lambda pmids: [])
 
 from bio_annotation.cli import main
-from bio_annotation.annotators.pubtator3 import parse_pubtator3_response
-from bio_annotation.fetch import FetchOrchestrator, PubTator3Source
+from bio_annotation.fetch import FetchOrchestrator
 from bio_annotation.fetch.input import FetchInput, FetchKind
 from bio_annotation.deps import DISABLE_ENV_VAR
 from bio_annotation.schemas.document import Document
@@ -312,7 +311,11 @@ def test_noninteractive_include_retracted_setting_is_explicit_consent(
 
     assert fetched == ["12345678", "87654321"]
     assert payload["input"]["retraction_check"]["included_pmids"] == ["12345678"]
-def test_pipeline_reuses_pubtator3_fetch_response_for_annotations(tmp_path, monkeypatch) -> None:
+
+@pytest.mark.parametrize("source,full_text", [("pubtator3", False), ("europe_pmc", False), ("europe_pmc", True)])
+def test_pipeline_reuses_pubtator3_fetch_response_for_annotations(
+    tmp_path, monkeypatch, source, full_text
+) -> None:
     config_path = tmp_path / "pipeline.toml"
     config_path.write_text(
         "\n".join(
@@ -320,8 +323,11 @@ def test_pipeline_reuses_pubtator3_fetch_response_for_annotations(tmp_path, monk
                 "[input]",
                 'mode = "pmids"',
                 'pmids = ["12345678"]',
-                'source = "pubtator3"',
+                f'source = "{source}"',
                 'fields = ["title", "abstract"]',
+                "",
+                "[input.pubtator3]",
+                f"full_text = {str(full_text).lower()}",
                 "",
                 "[annotators]",
                 'enabled = ["pubtator3"]',
@@ -349,39 +355,31 @@ def test_pipeline_reuses_pubtator3_fetch_response_for_annotations(tmp_path, monk
                                 "locations": [{"offset": 0, "length": 4}],
                             }
                         ],
-                    }
+                    },
+                    {"text": "Full article body", "infons": {"section_type": "INTRO"}},
                 ],
             }
         ]
     }
     fetch_calls: list[tuple[tuple[str, ...], str, bool]] = []
-    passed_responses: list[object] = []
 
-    class CountingClient:
-        def fetch_publications_by_pmids(
-            self,
-            pmids: list[str] | tuple[str, ...],
-            *,
-            format: str,
-            full: bool,
-        ) -> dict[str, object]:
-            fetch_calls.append((tuple(pmids), format, full))
-            return response
+    def fetch_publications(_self, pmids, *, format, full=False):
+        fetch_calls.append((tuple(pmids), format, full))
+        return response
 
-    def fake_annotator(document: Document, *, response=None, **kwargs):
-        passed_responses.append(response)
-        return parse_pubtator3_response(document, response)
-
-    monkeypatch.setattr("bio_annotation.pipeline_runner.annotate_with_pubtator3", fake_annotator)
-    orchestrator = FetchOrchestrator(sources=[PubTator3Source(client=CountingClient())])
-
-    payload = run_pipeline_from_config(
-        config_path,
-        orchestrator_factory=lambda: orchestrator,
+    monkeypatch.setattr(
+        "bio_annotation.clients.pubtator3.PubTator3Client.fetch_publications_by_pmids",
+        fetch_publications,
+    )
+    monkeypatch.setattr(
+        "bio_annotation.fetch.europe_pmc.EuropePmcSource.fetch",
+        lambda _self, _request: [],
     )
 
-    assert fetch_calls == [(("12345678",), "biocjson", False)]
-    assert passed_responses == [{"documents": response["documents"]}]
+    payload = run_pipeline_from_config(config_path)
+
+    assert fetch_calls == [(("12345678",), "biocjson", full_text)]
+    assert payload["documents"][0]["full_text"] == ("Full article body" if full_text else None)
     assert payload["annotation_summary"]["annotation_count"] == 1
     assert payload["annotations"][0]["canonical_id"] == "5728"
 
@@ -926,8 +924,6 @@ def test_run_pipeline_skips_annotator_after_failed_setup(tmp_path, monkeypatch) 
                 "reason": "bent setup was skipped.",
             }
         ]
-
-
 def test_run_pipeline_skips_annotator_after_failed_preflight(tmp_path, monkeypatch) -> None:
     config_path = tmp_path / "pipeline.toml"
     config_path.write_text(
