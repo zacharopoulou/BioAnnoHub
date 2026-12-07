@@ -466,7 +466,7 @@ def test_clinicalbert_model_load_failure_reports_error_and_setup_hint(
     status = payload["document_annotations"][0]["annotators"][0]
     assert status["status"] == "failed"
     assert "model config is missing" in status["reason"]
-    assert "uv sync --extra clinicalbert" in status["reason"]
+    assert "in the full BioAnnoHub image" in status["reason"]
 
 
 def test_cli_run_config_outputs_payload(tmp_path, monkeypatch) -> None:
@@ -872,8 +872,8 @@ def test_run_pipeline_skips_annotator_after_failed_preflight(tmp_path, monkeypat
                 "status": "failed",
                 "annotation_count": 0,
                 "reason": (
-                    "hunflair2 download failed. The Flair annotator requires the optional "
-                    "Flair dependency. Install it with: uv sync --extra flair"
+                    "hunflair2 download failed. The Flair annotator is not included in this image; "
+                    "it is in the full BioAnnoHub image."
                 ),
             }
         ]
