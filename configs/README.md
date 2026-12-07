@@ -26,11 +26,13 @@ Each pipeline config is organized around:
 - `[filters]`
 - `[output]`
 
-## Fetch Defaults
+## PMID Text and Metadata
 
-PMID-based inputs use PubTator3 as the default fetch source when `[input].source` is omitted.
+PubTator3 supplies all annotation text for PMID inputs. By default it supplies the title and abstract. To request full text where available, set `full_text = true` in `[input.pubtator3]`. The pipeline reports and skips PMIDs for which PubTator3 returns no usable text.
 
-Use comments inside `examples/pmid-single.toml` and `examples/pmid-file.toml` to switch to Entrez, Europe PMC, merged fetch, field filtering, or PubTator3 full text.
+When `input.source` is omitted, the default is PubTator3. The [metadata example](examples/fetch-merge.toml) explicitly selects PubTator3, Entrez, and Europe PMC. Entrez and Europe PMC contribute selected metadata to each PubTator3 document. Use `[input.fields_per_source]` to select the fields from each provider. If a metadata provider fails, the pipeline keeps the PubTator3 document and any metadata from other providers.
+
+Selecting `europe_pmc` in `[enrichment].sources` also fetches references and citations. Article metadata is stored in `metadata.epmc_meta`, and the links are stored under `metadata.pubmed_record.elinks` when the PubMed record is available.
 
 ## Annotator Tables
 
@@ -56,10 +58,10 @@ The pipeline reads these settings and uses them at runtime for the matching anno
 - `examples/pmid-single.toml`
   Inline PMID input using the default PubTator3 fetch source.
 - `examples/pmid-file.toml`
-  PMID batch input using the default PubTator3 fetch source. Commented options show Entrez, Europe PMC, merged fetch, field filtering, and PubTator3 full text.
+  PMID batch input using the default PubTator3 fetch source.
 - `examples/corpus-file.toml`
   Local text-table input annotated with Flair (PubTator3 only annotates PubMed/PMC publications).
 - `examples/fetch-merge.toml`
-  Advanced multi-source fetch example. Fetches from PubTator3, Entrez, and Europe PMC, then merges results into one canonical document per PMID.
+  PMID batch input with PubTator3 text and selected metadata from Entrez and Europe PMC.
 
 The PMID list and text table used by these examples are in `examples/data/`. Paths in the example configs are written relative to the repository root.
