@@ -71,6 +71,10 @@ def test_find_retracted_pmids_batches_and_preserves_input_order() -> None:
 
     assert pmids == ["2", "3"]
     assert len(queries) == 2
+    assert queries[0] == (
+        '(1[PMID] OR 2[PMID]) AND '
+        '(hasretractionin OR "Retracted Publication"[Publication Type])'
+    )
     assert '"Retracted Publication"[Publication Type]' in queries[0]
     assert "1[PMID]" in queries[0] and "2[PMID]" in queries[0]
 

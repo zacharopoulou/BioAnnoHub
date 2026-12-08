@@ -156,7 +156,7 @@ def find_retracted_pmids(
     for offset in range(0, len(normalized), batch_size):
         batch = normalized[offset : offset + batch_size]
         id_query = " OR ".join(f"{pmid}[PMID]" for pmid in batch)
-        term = f"({id_query}) AND {_RETRACTED_PUBLICATION_FILTER}"
+        term = f"({id_query}) AND ({_RETRACTED_PUBLICATION_FILTER})"
         result = search(term)
         retracted.update(str(pmid).strip() for pmid in result.get("pmids", []))
     return [pmid for pmid in normalized if pmid in retracted]
