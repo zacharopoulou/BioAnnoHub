@@ -605,6 +605,7 @@ def build_terminal_ui_config_text(answers: TerminalUIAnswers, paths: RunPaths) -
         "",
         "[annotators]",
         f"enabled = {_toml_string_list(answers.annotators)}",
+        f"task = {_toml_string(answers.task)}",  # shown in the report's Task column
     ]
     if "bern2" in answers.annotators:
         lines += [
