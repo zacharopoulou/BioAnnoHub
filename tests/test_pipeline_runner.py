@@ -312,6 +312,39 @@ def test_noninteractive_include_retracted_setting_is_explicit_consent(
     assert fetched == ["12345678", "87654321"]
     assert payload["input"]["retraction_check"]["included_pmids"] == ["12345678"]
 
+
+def test_tty_eof_honors_explicit_include_retracted_setting(tmp_path, monkeypatch) -> None:
+    config_path = _write_retraction_test_config(tmp_path, include_retracted=True)
+    monkeypatch.setattr(
+        "bio_annotation.pipeline.runner.find_retracted_pmids",
+        lambda pmids: ["12345678"],
+    )
+
+    class TtyInput:
+        def isatty(self) -> bool:
+            return True
+
+    def eof_input(_prompt: str) -> str:
+        raise EOFError
+
+    monkeypatch.setattr("bio_annotation.pipeline.runner.sys.stdin", TtyInput())
+    monkeypatch.setattr(builtins, "input", eof_input)
+    fetched = []
+
+    payload = run_pipeline_from_config(
+        config_path,
+        pmid_fetcher=lambda pmid: (
+            fetched.append(pmid)
+            or {"pmid": pmid, "title": f"title {pmid}", "abstract": "abstract"}
+        ),
+    )
+
+    assert fetched == ["12345678", "87654321"]
+    check = payload["input"]["retraction_check"]
+    assert check["included_pmids"] == ["12345678"]
+    assert check["excluded_pmids"] == []
+
+
 @pytest.mark.parametrize("source,full_text", [("pubtator3", False), ("europe_pmc", False), ("europe_pmc", True)])
 def test_pipeline_reuses_pubtator3_fetch_response_for_annotations(
     tmp_path, monkeypatch, source, full_text

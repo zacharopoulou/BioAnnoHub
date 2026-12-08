@@ -74,7 +74,7 @@ def run_pipeline_from_config(
                     try:
                         include_retracted = input(prompt).strip().lower() in {"y", "yes"}
                     except EOFError:
-                        include_retracted = False
+                        include_retracted = config.include_retracted
                 else:
                     # Setting this to true in a non-interactive config is an explicit choice.
                     include_retracted = True
