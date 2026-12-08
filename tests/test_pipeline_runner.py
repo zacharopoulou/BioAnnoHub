@@ -443,6 +443,37 @@ def test_run_pipeline_records_annotators_without_results(tmp_path) -> None:
     ]
 
 
+def test_pubtator3_is_reported_as_skipped_without_a_pmid_or_pmcid(tmp_path) -> None:
+    corpus_path = tmp_path / "corpus.json"
+    corpus_path.write_text(
+        json.dumps({"documents": [{"document_id": "local", "title": "Local document"}]}),
+        encoding="utf-8",
+    )
+    config_path = tmp_path / "pipeline.toml"
+    config_path.write_text(
+        "\n".join(
+            [
+                "[input]",
+                'mode = "corpus"',
+                f'corpus_path = "{corpus_path.as_posix()}"',
+                "",
+                "[annotators]",
+                'enabled = ["pubtator3"]',
+            ]
+        ),
+        encoding="utf-8",
+    )
+    events = []
+
+    payload = run_pipeline_from_config(config_path, progress=events.append)
+
+    status = payload["document_annotations"][0]["annotators"][0]
+    assert status["status"] == "skipped"
+    assert status["reason"] == "PubTator3 requires a PMID or PMCID."
+    assert [event.event for event in events] == ["skipped"]
+    assert payload["annotator_summary"]["skipped"] == ["pubtator3"]
+
+
 def test_clinicalbert_empty_result_after_successful_load_is_no_entities(
     tmp_path, monkeypatch
 ) -> None:

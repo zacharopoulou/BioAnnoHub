@@ -27,7 +27,7 @@ ANNOTATOR_ASSET_HINTS: dict[str, str] = {
 class ProgressEvent:
     annotator: str
     phase: str  # "fetch", "preflight" or "annotate"
-    event: str  # "start", "done" or "error"
+    event: str  # "start", "done", "skipped" or "error"
     source: str | None = None
     document_count: int | None = None
     annotator_index: int | None = None
@@ -64,12 +64,16 @@ def describe(event: ProgressEvent) -> str:
     return _describe_annotate(event)
 
 def log_progress(event: ProgressEvent) -> None:
-    """Log concise progress and preserve full failure detail at debug level."""
+    """Log concise progress while highlighting failures and skips."""
 
     if event.event == "error":
         logger.warning("%s", describe(event))
         if event.reason and short_reason(event.reason) != event.reason:
             logger.debug("Full %s error: %s", event.label, event.reason)
+        return
+
+    if event.event == "skipped":
+        logger.warning("%s", describe(event))
         return
 
     if not should_report_progress(event):
@@ -129,6 +133,8 @@ def _describe_annotate(event: ProgressEvent) -> str:
         target += f" (document {event.document_index}/{event.document_total})"
     if event.event == "start":
         return f"{prefix}Running {event.label}{target}"
+    if event.event == "skipped":
+        return f"{prefix}{event.label} skipped{target}: {short_reason(event.reason or '')}"
     if event.event == "done":
         count = event.annotation_count or 0
         plural = "" if count == 1 else "s"
@@ -174,16 +180,24 @@ def _build_annotator_summary(
             if status.get("status") == "failed"
         }
     )
+    skipped_statuses = {
+        str(status["name"]) for status in statuses if status.get("status") == "skipped"
+    }
+    attempted = {
+        str(status["name"]) for status in statuses if status.get("status") != "skipped"
+    }
+    skipped = sorted(skipped_statuses - attempted)
     not_produced = [
         name
         for name in configured
-        if name not in produced and name not in failed
+        if name not in produced and name not in failed and name not in skipped
     ]
     return {
         "configured": configured,
         "produced": produced,
         "not_produced": not_produced,
         "failed": failed,
+        "skipped": skipped,
         "annotators": statuses,
     }
 
@@ -196,7 +210,7 @@ def _aggregate_annotator_statuses(statuses: list[dict[str, Any]]) -> list[dict[s
             str(status["name"]),
             {
                 "name": status["name"],
-                "status": "no_annotations",
+                "status": "skipped",
                 "annotation_count": 0,
                 "duration_seconds": 0.0,
                 "failed_documents": 0,
@@ -205,6 +219,10 @@ def _aggregate_annotator_statuses(statuses: list[dict[str, Any]]) -> list[dict[s
         )
         entry["annotation_count"] += status.get("annotation_count", 0)
         entry["duration_seconds"] += status.get("duration_seconds", 0.0)
+        if status.get("status") == "skipped":
+            entry["skipped_documents"] = entry.get("skipped_documents", 0) + 1
+            continue
+        entry["status"] = "no_annotations"
         if status.get("status") == "failed":
             entry["failed_documents"] += 1
             if status.get("reason") and status["reason"] not in entry["errors"]:

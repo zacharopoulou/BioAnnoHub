@@ -287,6 +287,9 @@ def _terminal_annotator_results(payload: dict[str, Any]) -> list[dict[str, Any]]
                     "entities": 0,
                 },
             )
+            if status.get("status") == "skipped":
+                row["skipped"] = True
+                continue
             row["attempted"] += 1
             if status.get("status") == "failed":
                 row["failed"] += 1
@@ -317,7 +320,7 @@ def _terminal_annotator_results(payload: dict[str, Any]) -> list[dict[str, Any]]
         failed = row["failed"]
         produced = row["produced"]
         if attempted == 0:
-            status_label = "Not run"
+            status_label = "Skipped" if row.get("skipped") else "Not run"
         elif failed == attempted:
             status_label = f"Failed ({failed} docs)"
         elif failed:

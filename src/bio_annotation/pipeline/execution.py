@@ -22,7 +22,7 @@ from bio_annotation.annotators.d4data import (
 )
 from bio_annotation.annotators.flair import FLAIR_INSTALL_HINT, annotate_with_flair
 from bio_annotation.annotators.medcat import annotate_with_medcat
-from bio_annotation.annotators.pubtator3 import annotate_with_pubtator3
+from bio_annotation.annotators.pubtator3 import annotate_with_pubtator3, has_pubtator3_identifier
 from bio_annotation.annotators.scispacy import (
     SCISPACY_MODEL_BY_ANNOTATOR,
     _load_scispacy_model,
@@ -460,6 +460,25 @@ def run_selected_annotators_with_status(
             document_index=document_index,
             document_total=document_total,
         )
+        if (
+            annotator == "pubtator3"
+            and pubtator3_response is None
+            and pubtator3_request_fn is None
+            and not has_pubtator3_identifier(document)
+        ):
+            reason = "PubTator3 requires a PMID or PMCID."
+            results[annotator] = []
+            statuses.append(
+                {
+                    "name": annotator,
+                    "status": "skipped",
+                    "annotation_count": 0,
+                    "reason": reason,
+                    "duration_seconds": 0.0,
+                }
+            )
+            reporter(replace(event, event="skipped", annotation_count=0, reason=reason))
+            continue
         reporter(event)
         started = time.perf_counter()
         try:
