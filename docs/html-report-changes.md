@@ -18,7 +18,7 @@ Before, only some entity types had colours, so tags from ClinicalBERT, d4data, M
 
 ## 2. Popup and label details
 
-- **Normalization score:** shown when an annotator gives one (e.g. scispaCy, MedCAT), in the popup 
+- **Normalization score:** shown when an annotator gives one (e.g. scispaCy, MedCAT), in the popup
 - **MedCAT semantic types:** codes are shown with their UMLS name, e.g. `T191 · Neoplastic Process`. The 127 names are stored in `src/bio_annotation/report/umls_semantic_types.py` (from UMLS 2018AB), so the report does not need the benchmark data.
 - **Extra spaces:** highlights no longer include spaces before or after the entity, and "Breast  cancer " and "breast cancer" count as the same keyword.
 - "Variant / mutation" label kept as it is.

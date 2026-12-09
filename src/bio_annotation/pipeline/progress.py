@@ -180,8 +180,12 @@ def _build_annotator_summary(
             if status.get("status") == "failed"
         }
     )
-    skipped_statuses = {str(status["name"]) for status in statuses if status.get("status") == "skipped"}
-    attempted = {str(status["name"]) for status in statuses if status.get("status") != "skipped"}
+    skipped_statuses = {
+        str(status["name"]) for status in statuses if status.get("status") == "skipped"
+    }
+    attempted = {
+        str(status["name"]) for status in statuses if status.get("status") != "skipped"
+    }
     skipped = sorted(skipped_statuses - attempted)
     not_produced = [
         name
