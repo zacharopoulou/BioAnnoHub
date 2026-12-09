@@ -13,6 +13,7 @@ def test_documents_tsv_has_stable_compact_metadata_columns(tmp_path) -> None:
                 "document_id": "PMID:1",
                 "pmid": "1",
                 "title": "PubTator title",
+                "full_text": "Article body",
                 "year": "2024",
                 "source": "pubtator3",
                 "metadata": {
@@ -90,6 +91,7 @@ def test_documents_tsv_has_stable_compact_metadata_columns(tmp_path) -> None:
         "pmid",
         "pmcid",
         "title",
+        "full_text_available",
         "year",
         "source",
         "origin_sources",
@@ -118,6 +120,8 @@ def test_documents_tsv_has_stable_compact_metadata_columns(tmp_path) -> None:
     assert len(rows) == 2
     assert rows[0]["source"] == "pubtator3"
     assert rows[0]["title"] == "PubTator title"
+    assert rows[0]["full_text_available"] == "yes"
+    assert rows[1]["full_text_available"] == "no"
     assert rows[0]["pmcid"] == "PMC123"
     assert rows[0]["origin_sources"] == "pubtator3|entrez"
     assert rows[0]["doi"] == "10.1000/example"
