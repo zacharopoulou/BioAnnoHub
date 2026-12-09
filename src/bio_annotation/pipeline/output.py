@@ -63,6 +63,7 @@ def write_documents_tsv(payload: dict[str, Any], output_path: Path) -> None:
         "pmid",
         "pmcid",
         "title",
+        "full_text_available",
         "year",
         "source",
         "origin_sources",
@@ -81,6 +82,7 @@ def write_documents_tsv(payload: dict[str, Any], output_path: Path) -> None:
             "pmid": document.get("pmid"),
             "pmcid": metadata.get("pmcid") or record.get("pmcid"),
             "title": document.get("title"),
+            "full_text_available": _full_text_availability_label(document),
             "year": document.get("year"),
             "source": document.get("source"),
             "origin_sources": _join_values(metadata.get("origin_sources")),
@@ -160,6 +162,7 @@ def write_keywords_tsv(payload: dict[str, Any], output_path: Path) -> None:
                 "document_id": document_id,
                 "pmid": document.get("pmid"),
                 "title": document.get("title"),
+                "full_text_available": _full_text_availability_label(document),
                 "keyword": keyword.get("keyword"),
                 "start": first_mention.get("start"),
                 "end": first_mention.get("end"),
@@ -185,6 +188,7 @@ def write_keywords_tsv(payload: dict[str, Any], output_path: Path) -> None:
             "document_id",
             "pmid",
             "title",
+            "full_text_available",
             "keyword",
             "start",
             "end",
@@ -214,6 +218,7 @@ def write_annotations_tsv(payload: dict[str, Any], output_path: Path) -> None:
                 "document_id": document_id,
                 "pmid": document.get("pmid"),
                 "title": document.get("title"),
+                "full_text_available": _full_text_availability_label(document),
                 "text_section": _text_section_for_annotation(document, annotation),
                 "source": annotation.get("source"),
                 "span_text": annotation.get("span_text"),
@@ -234,6 +239,7 @@ def write_annotations_tsv(payload: dict[str, Any], output_path: Path) -> None:
             "document_id",
             "pmid",
             "title",
+            "full_text_available",
             "text_section",
             "source",
             "span_text",
@@ -248,6 +254,11 @@ def write_annotations_tsv(payload: dict[str, Any], output_path: Path) -> None:
         ],
         rows,
     )
+
+
+def _full_text_availability_label(document: dict[str, Any]) -> str:
+    full_text = document.get("full_text")
+    return "yes" if isinstance(full_text, str) and full_text.strip() else "no"
 
 
 def _text_section_for_annotation(

@@ -248,7 +248,16 @@ def run_plan_lines(
     return render_lines(table)
 
 
-def run_summary_lines(*, document_count: int, annotation_count: int, results_path: Path, tsv_paths: dict[str, Path], config_path: Path, manifest_path: Path) -> list[str]:
+def run_summary_lines(
+    *,
+    document_count: int,
+    annotation_count: int,
+    results_path: Path,
+    tsv_paths: dict[str, Path],
+    config_path: Path,
+    manifest_path: Path,
+    full_text_counts: tuple[int, int] | None = None,
+) -> list[str]:
     table = Table(
         title="Run complete",
         box=box.ROUNDED,
@@ -259,6 +268,9 @@ def run_summary_lines(*, document_count: int, annotation_count: int, results_pat
     table.add_column("Item", style="field")
     table.add_column("Value")
     table.add_row("Documents", str(document_count))
+    if full_text_counts is not None:
+        full_text_count, total = full_text_counts
+        table.add_row("Full text", f"{full_text_count}/{total} articles had full text")
     table.add_row("Annotations", str(annotation_count))
     table.add_row("Results JSON", str(results_path))
     for label, path in tsv_paths.items():

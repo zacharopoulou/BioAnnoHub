@@ -205,6 +205,9 @@ def run_terminal_annotation_ui(
             )
         payload = pipeline_run_fn(paths.config_path, **run_kwargs)
     output_fn("")
+    full_text_counts = None
+    if answers.pubtator3_full_text and answers.input_mode in {"pmids", "pmid_file"}:
+        full_text_counts = _full_text_availability_counts(payload)
     emit(
         output_fn,
         run_summary_lines(
@@ -214,6 +217,7 @@ def run_terminal_annotation_ui(
             tsv_paths=terminal_ui_tsv_paths(paths),
             config_path=paths.config_path,
             manifest_path=paths.manifest_path,
+            full_text_counts=full_text_counts,
         ),
     )
     emit(
@@ -222,6 +226,40 @@ def run_terminal_annotation_ui(
     )
     _report_retraction_check(payload, output_fn=output_fn)
     return payload
+
+
+def _full_text_availability_counts(payload: dict[str, Any]) -> tuple[int, int]:
+    raw_documents = payload.get("documents")
+    documents = (
+        [document for document in raw_documents if isinstance(document, dict)]
+        if isinstance(raw_documents, list)
+        else []
+    )
+    full_text_count = sum(
+        isinstance(document.get("full_text"), str)
+        and bool(document["full_text"].strip())
+        for document in documents
+    )
+
+    input_summary = payload.get("input")
+    input_summary = input_summary if isinstance(input_summary, dict) else {}
+    retraction_check = input_summary.get("retraction_check")
+    retraction_check = retraction_check if isinstance(retraction_check, dict) else {}
+    submitted_pmids = retraction_check.get("submitted_pmids")
+    if isinstance(submitted_pmids, list):
+        excluded_pmids = retraction_check.get("excluded_pmids")
+        excluded_pmids = set(excluded_pmids) if isinstance(excluded_pmids, list) else set()
+        submitted = {str(pmid) for pmid in submitted_pmids}
+        excluded = {str(pmid) for pmid in excluded_pmids}
+        total = len(submitted - excluded)
+        return full_text_count, total
+
+    input_count = input_summary.get("pmid_count")
+    if isinstance(input_count, int):
+        return full_text_count, input_count
+    document_count = payload.get("document_count", len(documents))
+    total = document_count if isinstance(document_count, int) else len(documents)
+    return full_text_count, total
 
 
 def _confirm_retracted_pmids(
