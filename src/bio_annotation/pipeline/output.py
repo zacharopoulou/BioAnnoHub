@@ -214,6 +214,7 @@ def write_annotations_tsv(payload: dict[str, Any], output_path: Path) -> None:
                 "document_id": document_id,
                 "pmid": document.get("pmid"),
                 "title": document.get("title"),
+                "text_section": _text_section_for_annotation(document, annotation),
                 "source": annotation.get("source"),
                 "span_text": annotation.get("span_text"),
                 "start": annotation.get("start"),
@@ -233,6 +234,7 @@ def write_annotations_tsv(payload: dict[str, Any], output_path: Path) -> None:
             "document_id",
             "pmid",
             "title",
+            "text_section",
             "source",
             "span_text",
             "start",
@@ -246,6 +248,32 @@ def write_annotations_tsv(payload: dict[str, Any], output_path: Path) -> None:
         ],
         rows,
     )
+
+
+def _text_section_for_annotation(
+    document: dict[str, Any], annotation: dict[str, Any]
+) -> str:
+    start = annotation.get("start")
+    end = annotation.get("end")
+    sections = document.get("text_sections")
+    if not isinstance(start, int) or not isinstance(end, int) or not isinstance(sections, list):
+        return ""
+    containing = [
+        section.get("label")
+        for section in sections
+        if isinstance(section, dict)
+        and isinstance(section.get("start"), int)
+        and isinstance(section.get("end"), int)
+        and start < section["end"]
+        and end > section["start"]
+        and section.get("label")
+    ]
+    labels = list(dict.fromkeys(str(label) for label in containing))
+    if len(labels) == 1:
+        return labels[0]
+    if labels:
+        return "multiple"
+    return ""
 
 
 def _documents_by_id(payload: dict[str, Any]) -> dict[str, dict[str, Any]]:
