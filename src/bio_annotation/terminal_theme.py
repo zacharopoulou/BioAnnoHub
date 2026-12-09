@@ -226,6 +226,7 @@ def run_plan_lines(
     task: str = "NER-capable",
     annotators: list[str],
     entity_types: list[str],
+    pubtator3_full_text: bool = False,
 ) -> list[str]:
     table = Table(
         title="Run plan",
@@ -237,6 +238,9 @@ def run_plan_lines(
     table.add_column("Field", style="field")
     table.add_column("Value")
     table.add_row("Input", input_mode)
+    if input_mode.startswith("PubMed"):
+        full_text_status = "requested" if pubtator3_full_text else "not requested"
+        table.add_row("PubTator3 full text", full_text_status)
     table.add_row("Domain filter", domain)
     table.add_row("Task filter", task)
     table.add_row("Annotators", ", ".join(annotators) or "all")

@@ -74,6 +74,69 @@ def test_default_orchestrator_excludes_raw_text() -> None:
     assert "raw_text" not in orch.names()
 
 
+def test_pubtator3_full_text_preserves_abstract_and_labeled_passage_ranges() -> None:
+    class _Client:
+        def fetch_publications_by_pmids(self, pmids, *, format, full):
+            assert pmids == ("1",)
+            assert full is True
+            return {
+                "documents": [
+                    {
+                        "id": "1",
+                        "passages": [
+                            {"infons": {"article-id_pmid": "1", "section_type": "TITLE"}, "text": "Study title"},
+                            {"infons": {"section_type": "ABSTRACT"}, "text": "Study abstract"},
+                            {"infons": {"section_type": "METHODS"}, "text": "Method details"},
+                            {
+                                "infons": {"section_type": "FIG", "type": "fig_title_caption"},
+                                "text": "Figure title",
+                            },
+                            {
+                                "infons": {"section_type": "FIG", "type": "fig_caption"},
+                                "text": "Figure caption",
+                            },
+                            {"infons": {"section_type": "FIG", "type": "fig"}, "text": "Figure image text"},
+                            {
+                                "infons": {"section_type": "TABLE", "type": "table_caption"},
+                                "text": "Table caption",
+                            },
+                            {"infons": {"section_type": "TABLE", "type": "table"}, "text": "Table cell data"},
+                            {
+                                "infons": {"section_type": "TABLE", "type": "table_footnote"},
+                                "text": "Table footnote",
+                            },
+                            {"infons": {"section_type": "RESULTS"}, "text": "Result details"},
+                        ],
+                    }
+                ]
+            }
+
+    source = PubTator3Source(client=_Client(), full_text=True)
+    (document,) = source.fetch(FetchInput.from_pmid("1"))
+
+    assert document.text == (
+        "Study title\n\nStudy abstract\n\nMethod details\n\nFigure title\n\n"
+        "Figure caption\n\nTable caption\n\nResult details"
+    )
+    assert [
+        (section.label, document.text[section.start : section.end])
+        for section in document.text_sections
+    ] == [
+        ("title", "Study title"),
+        ("abstract", "Study abstract"),
+        ("METHODS", "Method details"),
+        ("FIG", "Figure title"),
+        ("FIG", "Figure caption"),
+        ("TABLE", "Table caption"),
+        ("RESULTS", "Result details"),
+    ]
+    stored_passages = document.metadata["pubtator3_payload"]["documents"][0]["passages"]
+    assert all(
+        passage["text"] not in {"Figure image text", "Table cell data", "Table footnote"}
+        for passage in stored_passages
+    )
+
+
 def test_default_orchestrator_keeps_entrez_metadata_out_of_text(monkeypatch) -> None:
     monkeypatch.setattr(
         "bio_annotation.fetch.pubtator3.PubTator3Source.fetch",

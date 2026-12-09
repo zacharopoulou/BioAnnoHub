@@ -121,6 +121,7 @@ class TerminalUIAnswers:
     domain: str = "biomedical"
     task: str = "NER"
     include_retracted: bool = False
+    pubtator3_full_text: bool = False
     enrichment_sources: list[str] = field(default_factory=list)
 
 
@@ -156,6 +157,7 @@ def run_terminal_annotation_ui(
                     task=_task_label(answers.task),
                     annotators=[_annotator_label(a) for a in answers.annotators],
                     entity_types=[_entity_type_label(e) for e in answers.entity_types],
+                    pubtator3_full_text=answers.pubtator3_full_text,
                 ),
             )
             while True:
@@ -389,6 +391,7 @@ def collect_terminal_ui_answers(*, input_fn: InputFn, output_fn: OutputFn) -> Te
         else:
             text_content = prompt_multiline_text(input_fn=input_fn, output_fn=output_fn)
     include_retracted = False
+    pubtator3_full_text = False
     if mode in {"pmids", "pmid_file"}:
         output_fn(
             "By default, retracted papers are excluded. You can ask to review and "
@@ -397,6 +400,13 @@ def collect_terminal_ui_answers(*, input_fn: InputFn, output_fn: OutputFn) -> Te
         include_retracted = _prompt_yes_no(
             input_fn=input_fn,
             prompt="Ask before including retracted papers? [y/N]: ",
+        )
+        output_fn(
+            "By default, BioAnnoHub returns the title and abstract. Choose Yes to request full text when available."
+        )
+        pubtator3_full_text = _prompt_yes_no(
+            input_fn=input_fn,
+            prompt="Request full text where available? [y/N]: ",
         )
     enrichment_sources = (
         _prompt_metadata_enrichment(input_fn=input_fn, output_fn=output_fn)
@@ -443,6 +453,7 @@ def collect_terminal_ui_answers(*, input_fn: InputFn, output_fn: OutputFn) -> Te
         domain=domain,
         task=task,
         include_retracted=include_retracted,
+        pubtator3_full_text=pubtator3_full_text,
         enrichment_sources=enrichment_sources,
     )
 
@@ -659,6 +670,12 @@ def build_terminal_ui_config_text(answers: TerminalUIAnswers, paths: RunPaths) -
         ]
     else:
         raise ValueError(f"Unsupported terminal UI input mode: {answers.input_mode}")
+    if answers.input_mode in {"pmids", "pmid_file"}:
+        lines += [
+            "",
+            "[input.pubtator3]",
+            f"full_text = {str(answers.pubtator3_full_text).lower()}",
+        ]
     lines += [
         "",
         "[enrichment]",

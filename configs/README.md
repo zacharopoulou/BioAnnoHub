@@ -30,6 +30,8 @@ Each pipeline config is organized around:
 
 PubTator3 supplies all annotation text for PMID inputs. By default it supplies the title and abstract. To request full text where available, set `full_text = true` in `[input.pubtator3]`. The pipeline reports and skips PMIDs for which PubTator3 returns no usable text.
 
+The terminal annotation UI asks whether to request PubTator3 full text for PMID inputs. The choice is saved in each run's generated config, which keeps the run reproducible. Full-text runs retain figure and table captions while excluding table contents and footnotes. Annotations include a `text_section` column in the annotations TSV, using PubTator3 passage labels such as `METHODS`, `FIG`, or `TABLE`.
+
 When `input.source` is omitted, the default is PubTator3. The [metadata example](examples/fetch-merge.toml) explicitly selects PubTator3, Entrez, and Europe PMC. Entrez and Europe PMC contribute selected metadata to each PubTator3 document. Use `[input.fields_per_source]` to select the fields from each provider. If a metadata provider fails, the pipeline keeps the PubTator3 document and any metadata from other providers.
 
 Selecting `europe_pmc` in `[enrichment].sources` also fetches references and citations. Article metadata is stored in `metadata.epmc_meta`, and the links are stored under `metadata.pubmed_record.elinks` when the PubMed record is available.
