@@ -10,6 +10,7 @@ from bio_annotation.clients.pubtator3 import (
     PubTator3Client,
 )
 from bio_annotation.entity_proposal._shared import make_annotation, pick_first
+from bio_annotation.fetch.pubtator3 import is_pubtator3_caption_passage
 from bio_annotation.schemas.document import Document
 from bio_annotation.schemas.entity import Annotation
 
@@ -23,6 +24,8 @@ def _parse_bioc_document(document: Document, doc_payload: dict[str, Any]) -> lis
     source_text = _document_annotation_text(document)
 
     for passage in doc_payload.get("passages", []):
+        if not is_pubtator3_caption_passage(passage):
+            continue
         coordinate_shift = _passage_coordinate_shift(document, passage)
         for record in passage.get("annotations", []):
             locations = record.get("locations", [])
@@ -146,19 +149,32 @@ def _passage_coordinate_shift(document: Document, passage: dict[str, Any]) -> in
 
 
 def _passage_source_start(passage: dict[str, Any]) -> int | None:
+    source_start = None
     for key in ("offset", "start", "begin"):
         value = _to_int(passage.get(key))
         if value is not None:
-            return value
-    offsets = passage.get("offsets")
-    if isinstance(offsets, list) and offsets:
-        first = offsets[0]
-        if isinstance(first, list) and first:
-            return _to_int(first[0])
-        if isinstance(first, dict):
-            return _to_int(first.get("start") or first.get("begin") or first.get("offset"))
-        return _to_int(first)
-    return None
+            source_start = value
+            break
+    if source_start is None:
+        offsets = passage.get("offsets")
+        if isinstance(offsets, list) and offsets:
+            first = offsets[0]
+            if isinstance(first, list) and first:
+                source_start = _to_int(first[0])
+            elif isinstance(first, dict):
+                source_start = _to_int(
+                    first.get("start") or first.get("begin") or first.get("offset")
+                )
+            else:
+                source_start = _to_int(first)
+    if source_start is None:
+        return None
+
+    raw_text = passage.get("text")
+    if isinstance(raw_text, list):
+        raw_text = " ".join(str(item) for item in raw_text if item is not None)
+    leading_whitespace = len(str(raw_text or "")) - len(str(raw_text or "").lstrip())
+    return source_start + leading_whitespace
 
 
 def _canonical_passage_start(document: Document, passage: dict[str, Any]) -> int | None:
@@ -239,11 +255,19 @@ def call_pubtator3(
     )
 
     if document.pmid:
-        return active_client.fetch_publications_by_pmids([document.pmid], format=format)
+        return active_client.fetch_publications_by_pmids(
+            [document.pmid],
+            format=format,
+            full=bool(document.full_text and format in {"biocjson", "biocxml"}),
+        )
 
     pmcid = _document_pmcid(document)
     if pmcid:
-        return active_client.fetch_publications_by_pmcids([pmcid], format=format)
+        return active_client.fetch_publications_by_pmcids(
+            [pmcid],
+            format=format,
+            full=bool(document.full_text and format in {"biocjson", "biocxml"}),
+        )
     return None
 
 

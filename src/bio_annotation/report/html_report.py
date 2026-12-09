@@ -35,7 +35,7 @@ from bio_annotation.report.common import (
     _render_stats_panel,
     _source_priority,
     _span_key,
-    _split_annotations_by_region,
+    _split_annotations_by_text_sections,
     _trim_spans,
     _type_label,
     entity_family,
@@ -142,9 +142,14 @@ def _render_document(
     comparison_rows = group_annotations_by_span(document_annotations)
     cross_lookup = {_span_key(row["keyword"]): row["by_source"] for row in comparison_rows}
 
-    title_text = (document.get("title") or "").strip()
-    abstract_text = (document.get("abstract") or "").strip()
-    title_annotations, abstract_annotations = _split_annotations_by_region(document_annotations, len(title_text))
+    regions = [
+        region
+        for region in _split_annotations_by_text_sections(document, document_annotations)
+        if region[0] in {"title", "abstract"}
+    ]
+    title_region = next((region for region in regions if region[0] == "title"), None)
+    title_text = title_region[1] if title_region else (document.get("title") or "").strip()
+    title_annotations = title_region[2] if title_region else []
 
     title_html = (
         _annotated_text("span", "annotated-title", title_text, title_annotations, cross_lookup)
@@ -184,12 +189,13 @@ def _render_document(
             + _render_stats_panel(stats, heading="Bioconcepts in this document", css_class="stats-doc"),
         ))
     parts.append('<div class="doc-main">')
-    parts.append("<h3>Abstract</h3>")
     parts.append('<p class="hint">Highlights show entities found by any annotator. Click a highlight for full details across annotators.</p>')
-    if abstract_text:
-        parts.append(_annotated_text("div", "annotated-text", abstract_text, abstract_annotations, cross_lookup))
-    else:
-        parts.append('<div class="annotated-text"><span class="hint">No abstract available.</span></div>')
+    body_regions = [region for region in regions if region[0] != "title"]
+    if not body_regions:
+        parts.append('<div class="annotated-text"><span class="hint">No abstract or full text available.</span></div>')
+    for label, region_text, region_annotations in body_regions:
+        parts.append(f"<h3>{escape(_text_section_heading(label))}</h3>")
+        parts.append(_annotated_text("div", "annotated-text", region_text, region_annotations, cross_lookup))
     parts.append("</div>")
 
     parts.append(
@@ -203,6 +209,12 @@ def _render_document(
     parts.append("</div></details>")
     parts.append("</div></details>")
     return "\n".join(parts)
+
+
+def _text_section_heading(label: str) -> str:
+    return {"abstract": "Abstract", "full_text": "Full text"}.get(
+        label, label.replace("_", " ").title()
+    )
 
 
 def _text_key(text: str) -> str:
@@ -233,14 +245,16 @@ def build_entity_data(documents: list[dict[str, Any]], annotations: list[dict[st
 
     for document in documents:
         document_id = document.get("document_id")
-        title_text = (document.get("title") or "").strip()
-        abstract_text = (document.get("abstract") or "").strip()
         document_annotations = [a for a in annotations if a.get("document_id") == document_id]
-        title_annotations, abstract_annotations = _split_annotations_by_region(document_annotations, len(title_text))
+        text_regions = [
+            region
+            for region in _split_annotations_by_text_sections(document, document_annotations)
+            if region[0] in {"title", "abstract"}
+        ]
 
         sentences: list[str] = []
         doc_number = len(docs)
-        for region_text, region_annotations in ((title_text, title_annotations), (abstract_text, abstract_annotations)):
+        for _, region_text, region_annotations in text_regions:
             spans = sentence_spans(region_text) if region_text else []
             if not spans:
                 continue
@@ -281,7 +295,8 @@ def build_entity_data(documents: list[dict[str, Any]], annotations: list[dict[st
             {
                 "id": str(document_id or ""),
                 "pmid": str(document.get("pmid") or ""),
-                "title": title_text or str(document_id or "Document"),
+                "title": str(document.get("title") or "").strip()
+                or str(document_id or "Document"),
                 "anchor": _anchor_for(str(document_id or "")),
                 "sentences": sentences,
             }

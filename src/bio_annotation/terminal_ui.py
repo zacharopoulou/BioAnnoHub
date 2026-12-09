@@ -121,6 +121,7 @@ class TerminalUIAnswers:
     domain: str = "biomedical"
     task: str = "NER"
     include_retracted: bool = False
+    pubtator3_full_text: bool = False
     enrichment_sources: list[str] = field(default_factory=list)
 
 
@@ -156,6 +157,7 @@ def run_terminal_annotation_ui(
                     task=_task_label(answers.task),
                     annotators=[_annotator_label(a) for a in answers.annotators],
                     entity_types=[_entity_type_label(e) for e in answers.entity_types],
+                    pubtator3_full_text=answers.pubtator3_full_text,
                 ),
             )
             while True:
@@ -203,6 +205,9 @@ def run_terminal_annotation_ui(
             )
         payload = pipeline_run_fn(paths.config_path, **run_kwargs)
     output_fn("")
+    full_text_counts = None
+    if answers.pubtator3_full_text and answers.input_mode in {"pmids", "pmid_file"}:
+        full_text_counts = _full_text_availability_counts(payload)
     emit(
         output_fn,
         run_summary_lines(
@@ -212,6 +217,7 @@ def run_terminal_annotation_ui(
             tsv_paths=terminal_ui_tsv_paths(paths),
             config_path=paths.config_path,
             manifest_path=paths.manifest_path,
+            full_text_counts=full_text_counts,
         ),
     )
     emit(
@@ -220,6 +226,40 @@ def run_terminal_annotation_ui(
     )
     _report_retraction_check(payload, output_fn=output_fn)
     return payload
+
+
+def _full_text_availability_counts(payload: dict[str, Any]) -> tuple[int, int]:
+    raw_documents = payload.get("documents")
+    documents = (
+        [document for document in raw_documents if isinstance(document, dict)]
+        if isinstance(raw_documents, list)
+        else []
+    )
+    full_text_count = sum(
+        isinstance(document.get("full_text"), str)
+        and bool(document["full_text"].strip())
+        for document in documents
+    )
+
+    input_summary = payload.get("input")
+    input_summary = input_summary if isinstance(input_summary, dict) else {}
+    retraction_check = input_summary.get("retraction_check")
+    retraction_check = retraction_check if isinstance(retraction_check, dict) else {}
+    submitted_pmids = retraction_check.get("submitted_pmids")
+    if isinstance(submitted_pmids, list):
+        excluded_pmids = retraction_check.get("excluded_pmids")
+        excluded_pmids = set(excluded_pmids) if isinstance(excluded_pmids, list) else set()
+        submitted = {str(pmid) for pmid in submitted_pmids}
+        excluded = {str(pmid) for pmid in excluded_pmids}
+        total = len(submitted - excluded)
+        return full_text_count, total
+
+    input_count = input_summary.get("pmid_count")
+    if isinstance(input_count, int):
+        return full_text_count, input_count
+    document_count = payload.get("document_count", len(documents))
+    total = document_count if isinstance(document_count, int) else len(documents)
+    return full_text_count, total
 
 
 def _confirm_retracted_pmids(
@@ -389,6 +429,7 @@ def collect_terminal_ui_answers(*, input_fn: InputFn, output_fn: OutputFn) -> Te
         else:
             text_content = prompt_multiline_text(input_fn=input_fn, output_fn=output_fn)
     include_retracted = False
+    pubtator3_full_text = False
     if mode in {"pmids", "pmid_file"}:
         output_fn(
             "By default, retracted papers are excluded. You can ask to review and "
@@ -397,6 +438,13 @@ def collect_terminal_ui_answers(*, input_fn: InputFn, output_fn: OutputFn) -> Te
         include_retracted = _prompt_yes_no(
             input_fn=input_fn,
             prompt="Ask before including retracted papers? [y/N]: ",
+        )
+        output_fn(
+            "By default, BioAnnoHub returns the title and abstract. Choose Yes to request full text when available."
+        )
+        pubtator3_full_text = _prompt_yes_no(
+            input_fn=input_fn,
+            prompt="Request full text where available? [y/N]: ",
         )
     enrichment_sources = (
         _prompt_metadata_enrichment(input_fn=input_fn, output_fn=output_fn)
@@ -443,6 +491,7 @@ def collect_terminal_ui_answers(*, input_fn: InputFn, output_fn: OutputFn) -> Te
         domain=domain,
         task=task,
         include_retracted=include_retracted,
+        pubtator3_full_text=pubtator3_full_text,
         enrichment_sources=enrichment_sources,
     )
 
@@ -659,6 +708,12 @@ def build_terminal_ui_config_text(answers: TerminalUIAnswers, paths: RunPaths) -
         ]
     else:
         raise ValueError(f"Unsupported terminal UI input mode: {answers.input_mode}")
+    if answers.input_mode in {"pmids", "pmid_file"}:
+        lines += [
+            "",
+            "[input.pubtator3]",
+            f"full_text = {str(answers.pubtator3_full_text).lower()}",
+        ]
     lines += [
         "",
         "[enrichment]",

@@ -13,6 +13,7 @@ def test_documents_tsv_has_stable_compact_metadata_columns(tmp_path) -> None:
                 "document_id": "PMID:1",
                 "pmid": "1",
                 "title": "PubTator title",
+                "full_text": "Article body",
                 "year": "2024",
                 "source": "pubtator3",
                 "metadata": {
@@ -90,6 +91,7 @@ def test_documents_tsv_has_stable_compact_metadata_columns(tmp_path) -> None:
         "pmid",
         "pmcid",
         "title",
+        "full_text_available",
         "year",
         "source",
         "origin_sources",
@@ -118,6 +120,8 @@ def test_documents_tsv_has_stable_compact_metadata_columns(tmp_path) -> None:
     assert len(rows) == 2
     assert rows[0]["source"] == "pubtator3"
     assert rows[0]["title"] == "PubTator title"
+    assert rows[0]["full_text_available"] == "yes"
+    assert rows[1]["full_text_available"] == "no"
     assert rows[0]["pmcid"] == "PMC123"
     assert rows[0]["origin_sources"] == "pubtator3|entrez"
     assert rows[0]["doi"] == "10.1000/example"
@@ -130,3 +134,34 @@ def test_documents_tsv_has_stable_compact_metadata_columns(tmp_path) -> None:
     assert rows[0]["europe_pmc_is_open_access"] == "True"
     assert rows[0]["europe_pmc_first_publication_date"] == "2023-01-02"
     assert rows[1]["entrez_journal"] == ""
+
+
+def test_annotations_tsv_labels_the_text_section_for_each_span(tmp_path) -> None:
+    payload = {
+        "documents": [
+            {
+                "document_id": "PMID:1",
+                "pmid": "1",
+                "title": "Title",
+                "abstract": "Abstract",
+                "full_text": "Methods",
+                "text_sections": [
+                    {"label": "title", "start": 0, "end": 5},
+                    {"label": "abstract", "start": 7, "end": 15},
+                    {"label": "METHODS", "start": 17, "end": 24},
+                ],
+            }
+        ],
+        "annotations": [
+            {"document_id": "PMID:1", "span_text": "Title", "start": 0, "end": 5},
+            {"document_id": "PMID:1", "span_text": "Abstract", "start": 7, "end": 15},
+            {"document_id": "PMID:1", "span_text": "Methods", "start": 17, "end": 24},
+        ],
+        "keywords": [],
+    }
+
+    write_pipeline_output(payload, tmp_path / "results.json")
+    with (tmp_path / "results.annotations.tsv").open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle, delimiter="\t"))
+
+    assert [row["text_section"] for row in rows] == ["title", "abstract", "METHODS"]
