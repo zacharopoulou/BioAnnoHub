@@ -47,6 +47,7 @@ uv run bioannohub load-documents --config configs/examples/pmid-single.toml
 ## Documentation
 
 - [Annotator guide](docs/annotators.md): domains, supported tasks, and entity types.
+- [MedCAT setup](tools/medcat/MEDCAT.md): licence, model pack, and the local MedCAT service.
 - [Configuration guide](configs/README.md): config structure and runnable examples.
 - [PubMed PMID search guide](src/bio_annotation/io/README.md): query syntax, filters, date bounds, and progress output.
 - [Documentation index](docs/README.md): links to the other project guides.

@@ -85,6 +85,7 @@ def build_run_manifest(
         "annotators": _aggregate_annotator_statuses(
             payload.get("annotator_summary", {}).get("annotators", [])
         ),
+        "annotator_info": payload.get("pipeline", {}).get("annotator_info", {}),
         "files": {
             "config": (run_dir / RUN_CONFIG_NAME).as_posix(),
             "results_json": output_path.as_posix(),

@@ -9,6 +9,10 @@ from bio_annotation.annotators.scispacy import (
     SCISPACY_LINKER_NAME_BY_ANNOTATOR,
     SCISPACY_MODEL_BY_ANNOTATOR,
 )
+from bio_annotation.entity_proposal.medcat_proposer import (
+    DEFAULT_MEDCAT_STARTUP_TIMEOUT,
+    DEFAULT_MEDCAT_TIMEOUT,
+)
 from bio_annotation.entity_proposal.stanza_proposer import STANZA_ANNOTATORS
 from bio_annotation.entity_types import normalize_entity_type
 
@@ -91,9 +95,17 @@ def _read_medcat_options(settings: dict[str, object]) -> dict[str, Any]:
     if isinstance(min_acc_raw, (int, float)) and float(min_acc_raw) > 0.0:
         min_acc = float(min_acc_raw)
 
+    def _positive_seconds(key: str, default: int) -> float:
+        value = settings.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+            return float(value)
+        return float(default)
+
     return {
         "endpoint": cleaned_endpoint,
         "min_acc": min_acc,
+        "timeout": _positive_seconds("timeout", DEFAULT_MEDCAT_TIMEOUT),
+        "startup_timeout": _positive_seconds("startup_timeout", DEFAULT_MEDCAT_STARTUP_TIMEOUT),
     }
 
 
