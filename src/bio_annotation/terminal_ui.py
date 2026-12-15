@@ -241,25 +241,7 @@ def _full_text_availability_counts(payload: dict[str, Any]) -> tuple[int, int]:
         for document in documents
     )
 
-    input_summary = payload.get("input")
-    input_summary = input_summary if isinstance(input_summary, dict) else {}
-    retraction_check = input_summary.get("retraction_check")
-    retraction_check = retraction_check if isinstance(retraction_check, dict) else {}
-    submitted_pmids = retraction_check.get("submitted_pmids")
-    if isinstance(submitted_pmids, list):
-        excluded_pmids = retraction_check.get("excluded_pmids")
-        excluded_pmids = set(excluded_pmids) if isinstance(excluded_pmids, list) else set()
-        submitted = {str(pmid) for pmid in submitted_pmids}
-        excluded = {str(pmid) for pmid in excluded_pmids}
-        total = len(submitted - excluded)
-        return full_text_count, total
-
-    input_count = input_summary.get("pmid_count")
-    if isinstance(input_count, int):
-        return full_text_count, input_count
-    document_count = payload.get("document_count", len(documents))
-    total = document_count if isinstance(document_count, int) else len(documents)
-    return full_text_count, total
+    return full_text_count, len(documents)
 
 
 def _confirm_retracted_pmids(

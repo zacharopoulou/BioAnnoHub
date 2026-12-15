@@ -11,6 +11,7 @@ from bio_annotation.pipeline_config import load_pipeline_config
 from bio_annotation.pipeline.progress import ProgressReporter
 from bio_annotation.terminal_ui import (
     TerminalUIAnswers,
+    _full_text_availability_counts,
     _prompt_metadata_enrichment,
     _prompt_domain_and_task,
     _terminal_annotator_results,
@@ -23,6 +24,25 @@ from bio_annotation.terminal_ui import (
     run_terminal_annotation_ui,
 )
 from bio_annotation.terminal_theme import run_plan_lines
+
+
+def test_full_text_availability_counts_use_returned_documents() -> None:
+    payload = {
+        "documents": [
+            {"document_id": "PMID:1", "full_text": "Article body"},
+            {"document_id": "PMID:2", "full_text": ""},
+        ],
+        "input": {
+            "retraction_check": {
+                "submitted_pmids": ["1", "2", "missing"],
+                "excluded_pmids": [],
+            },
+            "pmid_count": 3,
+        },
+        "document_count": 3,
+    }
+
+    assert _full_text_availability_counts(payload) == (1, 2)
 
 
 def test_parse_pmids_deduplicates_common_separators() -> None:
