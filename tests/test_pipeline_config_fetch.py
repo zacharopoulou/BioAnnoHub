@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from bio_annotation.preprocessing.document_loader import resolve_input_description
 from bio_annotation.pipeline_config import (
     SUPPORTED_FETCH_SOURCES,
     effective_pmid_fetch_sources,
@@ -171,6 +172,7 @@ def test_pubtator3_full_text_true(tmp_path: Path) -> None:
     )
     config = load_pipeline_config(_write_toml(tmp_path, body))
     assert config.pubtator3_full_text is True
+    assert resolve_input_description(config)["pubtator3_full_text"] is True
 
 
 def test_pubtator3_full_text_non_bool_is_rejected(tmp_path: Path) -> None:
