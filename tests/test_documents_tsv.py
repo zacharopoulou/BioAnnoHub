@@ -65,6 +65,7 @@ def test_documents_tsv_has_stable_compact_metadata_columns(tmp_path) -> None:
                 "metadata": {"origin_sources": ["pubtator3"]},
             },
         ],
+        "input": {"pubtator3_full_text": True},
         "annotations": [],
         "keywords": [],
     }
@@ -165,3 +166,41 @@ def test_annotations_tsv_labels_the_text_section_for_each_span(tmp_path) -> None
         rows = list(csv.DictReader(handle, delimiter="\t"))
 
     assert [row["text_section"] for row in rows] == ["title", "abstract", "METHODS"]
+
+
+def test_full_text_not_requested_label_is_used_in_all_tsvs(tmp_path) -> None:
+    payload = {
+        "input": {"pubtator3_full_text": False},
+        "documents": [
+            {
+                "document_id": "PMID:1",
+                "pmid": "1",
+                "title": "Title",
+                "full_text": None,
+            }
+        ],
+        "keywords": [
+            {
+                "document_id": "PMID:1",
+                "keyword": "PTEN",
+                "first_mention": {"start": 0, "end": 4},
+            }
+        ],
+        "annotations": [
+            {
+                "document_id": "PMID:1",
+                "span_text": "PTEN",
+                "start": 0,
+                "end": 4,
+            }
+        ],
+    }
+
+    write_pipeline_output(payload, tmp_path / "not-requested.json")
+
+    for output_name in ("documents", "keywords", "annotations"):
+        with (tmp_path / f"not-requested.{output_name}.tsv").open(
+            encoding="utf-8", newline=""
+        ) as handle:
+            rows = list(csv.DictReader(handle, delimiter="\t"))
+        assert rows[0]["full_text_available"] == "not requested"
