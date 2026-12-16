@@ -13,9 +13,7 @@ from bio_annotation.schemas.entity import Annotation
 
 logger = logging.getLogger(__name__)
 
-# MedCAT has no public endpoint; the CogStack MedCATservice docker-compose maps
-# the service to localhost:5555 by default, so an unconfigured run still reaches
-# a local service. MEDCAT_API_URL or an explicit endpoint override this.
+# Default: the local service from tools/medcat (MEDCAT_API_URL or endpoint override it).
 DEFAULT_MEDCAT_API_URL = "http://localhost:5555"
 
 
@@ -115,8 +113,6 @@ def _extract_records(payload: Any) -> list[dict[str, Any]]:
     if not isinstance(payload, dict):
         return []
 
-    # CogStack MedCATservice: { "result": { "annotations": ... } }
-    # MedCAT 1.2+ often uses annotations: { "entities": { "0": {...}, ... }, "tokens": [...] }.
     result = payload.get("result")
     if isinstance(result, dict):
         ann = result.get("annotations")
@@ -222,59 +218,151 @@ def _summarize_response_body(body: str, limit: int = 120) -> str:
     return text
 
 
-_reported_endpoints: set[str] = set()
+# Seconds per document, and seconds to wait for the model pack to load.
+DEFAULT_MEDCAT_TIMEOUT = 120
+DEFAULT_MEDCAT_STARTUP_TIMEOUT = 600
+
+_START_HINT = (
+    "Start it with: docker compose -f tools/medcat/docker-compose.yml up -d "
+    "(see tools/medcat/MEDCAT.md), or set MEDCAT_API_URL / annotators.medcat.endpoint."
+)
+_LOGS_HINT = "Check its logs: docker compose -f tools/medcat/docker-compose.yml logs medcat"
 
 
-def reset_reported_endpoints() -> None:
-    _reported_endpoints.clear()
+class MedCATServiceError(RuntimeError):
+    """MedCAT could not annotate. ``fatal`` errors (no service, model not ready, wrong URL)
+    would fail every document, so the run skips MedCAT after one."""
+
+    def __init__(self, message: str, *, fatal: bool = False, status: int | None = None) -> None:
+        super().__init__(message)
+        self.fatal = fatal
+        self.status = status
 
 
-def _failure_log_level(target: str) -> int:
-    """WARNING for an endpoint's first failure, DEBUG for the repeats."""
+def _service_base_url(url: str) -> str:
+    """Service root for an endpoint given as host:port or as the full /api/process URL."""
 
-    if target in _reported_endpoints:
-        return logging.DEBUG
-    _reported_endpoints.add(target)
-    return logging.WARNING
+    base = (url or "").strip().rstrip("/")
+    if base.lower().endswith("/api/process"):
+        base = base[: -len("/api/process")]
+    return base
 
 
-def call_medcat(document: Document, endpoint: str | None = None, timeout: int = 45) -> Any:
+def _request_json(
+    http_request: request.Request | str,
+    *,
+    timeout: float,
+    timeout_message: str,
+) -> Any:
+    """Send a request to MedCATservice and decode its JSON, raising MedCATServiceError on any failure."""
+
+    url = http_request.full_url if isinstance(http_request, request.Request) else http_request
+    base = _service_base_url(url.split("/api/", 1)[0])
+    try:
+        with request.urlopen(http_request, timeout=timeout) as response:
+            body = response.read()
+    except error.HTTPError as exc:
+        try:
+            detail = _summarize_response_body(exc.read(4096).decode("utf-8", errors="replace"))
+        except Exception:  # noqa: BLE001
+            detail = ""
+        detail = f" - {detail}" if detail else ""
+        if exc.code == 503:
+            raise MedCATServiceError(
+                f"MedCAT service at {base} is running but its model is not ready (HTTP 503){detail}. {_LOGS_HINT}",
+                fatal=True,
+                status=exc.code,
+            ) from None
+        raise MedCATServiceError(
+            f"MedCAT returned HTTP {exc.code} {exc.reason} for {url}{detail}",
+            fatal=exc.code == 404,
+            status=exc.code,
+        ) from None
+    except TimeoutError:
+        raise MedCATServiceError(timeout_message) from None
+    except error.URLError as exc:
+        if isinstance(exc.reason, TimeoutError):
+            raise MedCATServiceError(timeout_message) from None
+        # The OS message is localised (e.g. Greek on Windows), so name the common case in English.
+        reason = "connection refused" if isinstance(exc.reason, ConnectionRefusedError) else exc.reason
+        raise MedCATServiceError(
+            f"No MedCAT service at {base} ({reason}). {_START_HINT}", fatal=True
+        ) from None
+    except OSError as exc:
+        raise MedCATServiceError(f"Connection to MedCAT at {base} failed: {exc}. {_START_HINT}", fatal=True) from None
+    try:
+        return json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        excerpt = _summarize_response_body(body[:4096].decode("utf-8", errors="replace"))
+        raise MedCATServiceError(f"{url} did not return JSON; is it a MedCAT service? Got: {excerpt}") from None
+
+
+def call_medcat(document: Document, endpoint: str | None = None, timeout: float = DEFAULT_MEDCAT_TIMEOUT) -> Any:
+    """POST one document to MedCATservice and return its JSON; raises MedCATServiceError on failure."""
+
     target = _normalize_medcat_process_url(endpoint or os.getenv("MEDCAT_API_URL") or DEFAULT_MEDCAT_API_URL)
-    if not target:
-        return None
     text = document.get_text()
     # CogStack MedCATservice POST /api/process uses {"content": {"text": ...}}; we also send top-level "text".
     body: dict[str, Any] = {
         "text": text,
         "content": {"text": text},
     }
-    payload = json.dumps(body).encode("utf-8")
     http_request = request.Request(
         target,
-        data=payload,
+        data=json.dumps(body).encode("utf-8"),
         headers={"Content-Type": "application/json", "User-Agent": "BioAnnoHub/medcat-client"},
         method="POST",
     )
-    try:
-        with request.urlopen(http_request, timeout=timeout) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except error.HTTPError as exc:
-        try:
-            detail = _summarize_response_body(exc.read(4096).decode("utf-8", errors="replace"))
-        except Exception:  # noqa: BLE001
-            detail = ""
-        logger.log(
-            _failure_log_level(target),
-            "MedCAT HTTP error for %s: %s %s%s",
-            target,
-            exc.code,
-            exc.reason,
-            f" - {detail}" if detail else "",
+    payload = _request_json(
+        http_request,
+        timeout=timeout,
+        timeout_message=(
+            f"MedCAT did not answer within {timeout:g}s at {target}. It may be busy or reloading its "
+            "model, or the document is very long; raise annotators.medcat.timeout if needed."
+        ),
+    )
+    # MedCATservice reports processing errors inside a 200 response.
+    result = payload.get("result") if isinstance(payload, dict) else None
+    if isinstance(result, dict) and result.get("success") is False:
+        errors = [str(item) for item in result.get("errors") or [] if item]
+        raise MedCATServiceError(
+            "MedCAT could not process the document: " + ("; ".join(errors) or "no error message given")
         )
-        return None
-    except (error.URLError, json.JSONDecodeError, TimeoutError, OSError) as exc:
-        logger.log(_failure_log_level(target), "MedCAT request to %s failed: %s", target, exc)
-        return None
+    return payload
+
+
+def check_medcat_service(
+    endpoint: str | None = None,
+    *,
+    startup_timeout: float = DEFAULT_MEDCAT_STARTUP_TIMEOUT,
+) -> dict[str, Any]:
+    """Wait until the service has loaded its model; return its /api/info (model name, version).
+
+    /api/health/ready blocks while the model loads; older services lack it and use /api/info only.
+    """
+
+    base = _service_base_url(endpoint or os.getenv("MEDCAT_API_URL") or DEFAULT_MEDCAT_API_URL)
+    try:
+        _request_json(
+            base + "/api/health/ready",
+            timeout=startup_timeout,
+            timeout_message=(
+                f"MedCAT at {base} did not finish loading its model within {startup_timeout:g}s. "
+                "'docker compose -f tools/medcat/docker-compose.yml ps' shows 'healthy' once it is ready. "
+                "A MedCAT v1 pack can take up to an hour to load: convert it once with "
+                "tools/medcat/convert_pack.py, or raise annotators.medcat.startup_timeout."
+            ),
+        )
+    except MedCATServiceError as exc:
+        if exc.status != 404:
+            exc.fatal = True
+            raise
+    info = _request_json(
+        base + "/api/info",
+        timeout=60,
+        timeout_message=f"MedCAT at {base} did not answer /api/info within 60s.",
+    )
+    return info if isinstance(info, dict) else {}
 
 
 def annotate_with_medcat(
@@ -284,13 +372,23 @@ def annotate_with_medcat(
     request_fn: Callable[[Document], Any] | None = None,
     endpoint: str | None = None,
     min_acc: float | None = None,
+    timeout: float | None = None,
 ) -> list[Annotation]:
     payload = response
     if payload is None and request_fn is not None:
         payload = request_fn(document)
     if payload is None:
-        payload = call_medcat(document, endpoint=endpoint)
+        payload = call_medcat(document, endpoint=endpoint, timeout=timeout or DEFAULT_MEDCAT_TIMEOUT)
     return parse_medcat_response(document, payload, min_acc=min_acc)
 
 
-__all__ = ["DEFAULT_MEDCAT_API_URL", "annotate_with_medcat", "call_medcat", "parse_medcat_response"]
+__all__ = [
+    "DEFAULT_MEDCAT_API_URL",
+    "DEFAULT_MEDCAT_STARTUP_TIMEOUT",
+    "DEFAULT_MEDCAT_TIMEOUT",
+    "MedCATServiceError",
+    "annotate_with_medcat",
+    "call_medcat",
+    "check_medcat_service",
+    "parse_medcat_response",
+]

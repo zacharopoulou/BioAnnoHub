@@ -29,7 +29,7 @@ _EXECUTION_COMPAT_NAMES = (
     "annotate_with_flair", "annotate_with_medcat", "annotate_with_pubtator3",
     "annotate_with_scispacy", "annotate_with_stanza", "_load_apollo_pipeline",
     "_load_clinicalbert_pipeline", "_load_d4data_pipeline", "_load_flair_linker",
-    "_load_flair_tagger", "_load_scispacy_model", "reset_reported_endpoints", "logger",
+    "_load_flair_tagger", "_load_scispacy_model", "check_medcat_service", "logger",
 )
 
 @contextmanager
