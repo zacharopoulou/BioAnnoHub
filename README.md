@@ -15,7 +15,7 @@ docker pull biogemt/bioannohub:0.1.0
 docker tag biogemt/bioannohub:0.1.0 bioannohub
 ```
 
-This is the slim image, which ships the commonly used annotators. The full image, `biogemt/bioannohub:0.1.0-full`, adds BENT, the other Stanza and scispaCy models, and the Flair entity linkers. [`images.toml`](images.toml) lists the annotators in each image. Selecting one that is not in your image stops the run with a message pointing at the full image.
+This is the slim image, which ships the commonly used annotators. The full image, `biogemt/bioannohub:0.1.0-full`, adds BENT, the other Stanza and scispaCy models, and the Flair entity linkers. [`images.toml`](images.toml) lists the annotators in each image. Selecting one that is not in your image stops the run with a message pointing at the full image. To use the full image, pull it and tag it as `bioannohub` in place of the slim one.
 
 The commands below use the configs in this repository, so run them from a clone:
 
@@ -31,7 +31,7 @@ docker run --rm -it -u "$(id -u):$(id -g)" -v "$PWD:/work" bioannohub \
   run-config --config configs/examples/pmid-single.toml
 ```
 
-The command mounts the current folder at `/work` and runs as your user so output files belong to you. The container only sees that folder, so keep configs and input files inside it.
+The command mounts the current folder at `/work` and runs as your user so output files belong to you. The container only sees that folder, so keep configs and input files inside it. On macOS and Windows, drop `-u "$(id -u):$(id -g)"`; in PowerShell, write the mount as `-v "${PWD}:/work"`.
 
 This example runs PubTator3 on two PMIDs using its remote service, so it needs an internet connection but does not download local models. Results are saved in a timestamped run folder under `outputs/examples/`.
 
