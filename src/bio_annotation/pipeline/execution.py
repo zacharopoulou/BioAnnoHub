@@ -36,10 +36,13 @@ from bio_annotation.annotators.stanza import annotate_with_stanza
 from bio_annotation.deps import (
     ANNOTATOR_EXTRAS,
     EXTRA_INSTALL_HINTS,
-    ensure_extras,
-    ensure_tool_environments,
+    BENT_SETUP_HINT,
     extra_installed,
+    flair_linker_installed,
+    model_installed,
+    tool_ready,
 )
+from bio_annotation.entity_proposal._shared import not_in_image_hint
 from bio_annotation.entity_proposal.stanza_proposer import (
     STANZA_ANNOTATORS,
     stanza_model_for_annotator,
@@ -121,7 +124,6 @@ def build_pipeline_output(
     scispacy_responses_by_document: dict[str, dict[str, list[Any]]] | None = None,
     stanza_entities_by_document: dict[str, dict[str, list[Any]]] | None = None,
     progress: ProgressReporter | None = None,
-    unavailable_annotators: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     reporter = progress or log_progress
     enabled_annotators = list(config.annotators)
@@ -151,7 +153,7 @@ def build_pipeline_output(
         if annotator in STANZA_ANNOTATORS
     }
 
-    unavailable = dict(unavailable_annotators or {})
+    unavailable: dict[str, str] = {}
     flair_tagger = None
     flair_linkers: list[Any] = []
     if "flair" in enabled_annotators and flair_spans_by_document is None:
@@ -865,7 +867,8 @@ def validate_optional_annotator_dependencies(
     d4data_responses_by_document: dict[str, list[Any]] | None = None,
     scispacy_responses_by_document: dict[str, dict[str, list[Any]]] | None = None,
     stanza_entities_by_document: dict[str, dict[str, list[Any]]] | None = None,
-) -> dict[str, str]:
+    bent_request_fn: Callable[[Document], Any] | None = None,
+) -> None:
     injected = {
         "flair": flair_spans_by_document,
         "clinicalbert": clinicalbert_responses_by_document,
@@ -879,15 +882,27 @@ def validate_optional_annotator_dependencies(
         for annotator in config.annotators
         if (extra := ANNOTATOR_EXTRAS.get(annotator)) is not None and injected[extra] is None
     ]
-    ensure_extras(required)
-    # Setup-script annotators never block the run: a missing environment leaves
-    # them unavailable and the remaining annotators still run.
-    unavailable = ensure_tool_environments(config.annotators, config.annotator_settings)
     for annotator in required:
         extra = ANNOTATOR_EXTRAS[annotator]
         if not extra_installed(extra):
             raise ValueError(EXTRA_INSTALL_HINTS[extra])
-    return unavailable
+    for annotator in required:
+        settings = config.annotator_settings.get(annotator, {})
+        scispacy_model = (
+            _read_scispacy_options(annotator, settings)["model"] if annotator in SCISPACY_ANNOTATOR_SET else None
+        )
+        if not model_installed(annotator, scispacy_model):
+            raise ValueError(not_in_image_hint(f"The {annotator} annotator"))
+    if "flair" in required:
+        flair_options = _read_flair_options(config.annotator_settings.get("flair", {}))
+        if flair_options["linking"] and not all(map(flair_linker_installed, flair_options["linkers"])):
+            raise ValueError(not_in_image_hint("Flair linking"))
+    if (
+        "bent" in config.annotators
+        and bent_request_fn is None
+        and not tool_ready("bent", config.annotator_settings.get("bent", {}))
+    ):
+        raise ValueError(BENT_SETUP_HINT)
 
 
 def _load_flair_tagger(model: str) -> Any:

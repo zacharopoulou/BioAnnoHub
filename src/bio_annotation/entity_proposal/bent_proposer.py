@@ -6,12 +6,13 @@ import tempfile
 from pathlib import Path
 from typing import Any, Callable
 
-from bio_annotation.entity_proposal._shared import make_annotation
+from bio_annotation.entity_proposal._shared import make_annotation, not_in_image_hint
 from bio_annotation.schemas.document import Document
 from bio_annotation.schemas.entity import Annotation
 
 DEFAULT_BENT_MODE = "ner_nel"
 DEFAULT_BENT_PROJECT = "tools/bent"
+REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_BENT_TIMEOUT = 900
 DEFAULT_BENT_TYPES: dict[str, str] = {
     "disease": "medic",
@@ -25,10 +26,7 @@ DEFAULT_BENT_TYPES: dict[str, str] = {
     "cell_type": "cell_ontology",
 }
 
-SETUP_HINT = (
-    "Run tools/bent/setup.sh to install BENT and its dictionaries, then enable "
-    "annotators.bent in your config."
-)
+SETUP_HINT = not_in_image_hint("BENT")
 
 
 def parse_bent_response(document: Document, payload: Any) -> list[Annotation]:
@@ -80,7 +78,7 @@ def call_bent(
 ) -> str:
     """Run BENT as an isolated subprocess and return raw BRAT standoff output."""
 
-    project_path = Path(project).resolve()
+    project_path = (REPO_ROOT / project).resolve()
     script_path = Path(script).resolve() if script else project_path / "run_bent.py"
     if not script_path.exists():
         raise RuntimeError(f"BENT wrapper script not found at {script_path}. {SETUP_HINT}")
@@ -118,6 +116,7 @@ def call_bent(
                 text=True,
                 timeout=timeout,
                 env=env,
+                cwd=tmp,
             )
         except FileNotFoundError as exc:
             raise RuntimeError(f"BENT could not be launched ('{command[0]}' not found): {exc}") from exc
@@ -126,7 +125,7 @@ def call_bent(
 
         if completed.returncode != 0:
             stderr = completed.stderr.strip() or completed.stdout.strip()
-            raise RuntimeError(f"BENT failed (exit {completed.returncode}): {stderr}. {SETUP_HINT}")
+            raise RuntimeError(f"BENT failed (exit {completed.returncode}): {stderr}")
 
         out_file = out_dir / "document.ann"
         if not out_file.exists():

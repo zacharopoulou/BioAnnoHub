@@ -21,7 +21,6 @@ def _skip_live_retraction_lookup(monkeypatch):
 from bio_annotation.cli import main
 from bio_annotation.fetch import FetchOrchestrator
 from bio_annotation.fetch.input import FetchInput, FetchKind
-from bio_annotation.deps import DISABLE_ENV_VAR
 from bio_annotation.pipeline.progress import describe
 from bio_annotation.schemas.document import Document
 from bio_annotation.pipeline_runner import (
@@ -670,7 +669,7 @@ def test_clinicalbert_model_load_failure_reports_error_and_setup_hint(
     status = payload["document_annotations"][0]["annotators"][0]
     assert status["status"] == "failed"
     assert "model config is missing" in status["reason"]
-    assert "uv sync --extra clinicalbert" in status["reason"]
+    assert "in the full BioAnnoHub image" in status["reason"]
 
 
 def test_cli_run_config_outputs_payload(tmp_path, monkeypatch) -> None:
@@ -879,7 +878,7 @@ def test_load_flair_tagger_reports_optional_dependency(monkeypatch) -> None:
 
     monkeypatch.setattr(builtins, "__import__", fake_import)
 
-    with pytest.raises(RuntimeError, match="uv sync --extra flair"):
+    with pytest.raises(RuntimeError, match="Flair annotator is not included in this image"):
         _load_flair_tagger("hunflair2")
 
 
@@ -908,9 +907,8 @@ def test_run_pipeline_preflights_missing_flair_dependency(tmp_path, monkeypatch)
         return None
 
     monkeypatch.setattr("bio_annotation.deps.find_spec", fake_find_spec)
-    monkeypatch.setenv(DISABLE_ENV_VAR, "1")
 
-    with pytest.raises(ValueError, match="uv sync --extra flair"):
+    with pytest.raises(ValueError, match="Flair annotator is not included in this image"):
         run_pipeline_from_config(config_path)
 
     assert "flair" in checked_modules
@@ -986,6 +984,7 @@ def test_run_pipeline_preloads_flair_linkers_once(tmp_path, monkeypatch) -> None
         return []
 
     monkeypatch.setattr("bio_annotation.deps.find_spec", fake_find_spec)
+    monkeypatch.setattr("bio_annotation.pipeline.execution.flair_linker_installed", lambda linker: True)
     monkeypatch.setattr("bio_annotation.pipeline_runner._load_flair_tagger", fake_tagger_loader)
     monkeypatch.setattr("bio_annotation.pipeline_runner._load_flair_linker", fake_linker_loader)
     monkeypatch.setattr("bio_annotation.pipeline_runner.annotate_with_flair", fake_flair)
@@ -1004,14 +1003,14 @@ def test_run_pipeline_preloads_flair_linkers_once(tmp_path, monkeypatch) -> None
     assert seen_linkers == ["gene-linker", "disease-linker"]
 
 
-def test_run_pipeline_skips_annotator_after_failed_setup(tmp_path, monkeypatch) -> None:
+def test_run_pipeline_rejects_bent_when_not_installed(tmp_path, monkeypatch) -> None:
     config_path = tmp_path / "pipeline.toml"
     config_path.write_text(
         "\n".join(
             [
                 "[input]",
                 'mode = "pmids"',
-                'pmids = ["12345678", "87654321"]',
+                'pmids = ["12345678"]',
                 "",
                 "[annotators]",
                 'enabled = ["bent"]',
@@ -1022,35 +1021,12 @@ def test_run_pipeline_skips_annotator_after_failed_setup(tmp_path, monkeypatch) 
         ),
         encoding="utf-8",
     )
+    monkeypatch.setattr("bio_annotation.pipeline.execution.tool_ready", lambda annotator, settings: False)
 
-    def unexpected_bent(document: Document, **kwargs: object) -> list[Annotation]:
-        raise AssertionError("bent should be skipped after a failed setup")
+    with pytest.raises(ValueError, match="BENT is not included in this image"):
+        run_pipeline_from_config(config_path)
 
-    monkeypatch.setattr(
-        "bio_annotation.pipeline.execution.ensure_tool_environments",
-        lambda annotators, settings: {"bent": "bent setup was skipped."},
-    )
-    monkeypatch.setattr("bio_annotation.pipeline_runner.annotate_with_bent", unexpected_bent)
 
-    payload = run_pipeline_from_config(
-        config_path,
-        pmid_fetcher=lambda pmid: {
-            "pmid": pmid,
-            "title": "PTEN regulates glioblastoma",
-            "abstract": "PTEN is important in glioblastoma.",
-        },
-    )
-
-    assert len(payload["document_annotations"]) == 2
-    for document in payload["document_annotations"]:
-        assert _without_durations(document["annotators"]) == [
-            {
-                "name": "bent",
-                "status": "failed",
-                "annotation_count": 0,
-                "reason": "bent setup was skipped.",
-            }
-        ]
 def test_run_pipeline_skips_annotator_after_failed_preflight(tmp_path, monkeypatch) -> None:
     config_path = tmp_path / "pipeline.toml"
     config_path.write_text(
@@ -1099,8 +1075,8 @@ def test_run_pipeline_skips_annotator_after_failed_preflight(tmp_path, monkeypat
                 "status": "failed",
                 "annotation_count": 0,
                 "reason": (
-                    "hunflair2 download failed. The Flair annotator requires the optional "
-                    "Flair dependency. Install it with: uv sync --extra flair"
+                    "hunflair2 download failed. The Flair annotator is not included in this image; "
+                    "it is in the full BioAnnoHub image."
                 ),
             }
         ]
@@ -1165,9 +1141,8 @@ def test_run_pipeline_preflights_missing_scispacy_dependency(tmp_path, monkeypat
         return None
 
     monkeypatch.setattr("bio_annotation.deps.find_spec", fake_find_spec)
-    monkeypatch.setenv(DISABLE_ENV_VAR, "1")
 
-    with pytest.raises(ValueError, match="uv sync --extra scispacy"):
+    with pytest.raises(ValueError, match="scispaCy is not included in this image"):
         run_pipeline_from_config(config_path)
 
     assert "scispacy" in checked_modules
