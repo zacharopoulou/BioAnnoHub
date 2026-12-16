@@ -10,10 +10,12 @@ from bio_annotation.clients.pubtator3 import (
     PubTator3Client,
 )
 from bio_annotation.fetch.input import FetchInput, FetchKind, check_supports
-from bio_annotation.schemas.document import Document
+from bio_annotation.schemas.document import Document, make_text_sections
 
 _TITLE_SECTION_TYPES = frozenset({"TITLE", "title", "Title", "front"})
 _ABSTRACT_SECTION_TYPES = frozenset({"ABSTRACT", "abstract", "Abstract"})
+_FIGURE_CAPTION_TYPES = frozenset({"fig_caption", "fig_title_caption"})
+_TABLE_CAPTION_TYPES = frozenset({"table_caption", "table_title_caption"})
 
 
 @dataclass(slots=True)
@@ -126,12 +128,14 @@ def _build_document(
     if not pmid:
         return None
 
-    title, abstract, body_text = _extract_passages(raw)
+    raw_with_captions = _keep_figure_and_table_captions(raw)
+    title, abstract, body_sections = _extract_passages(raw_with_captions)
+    body_text = "\n\n".join(text for _, text in body_sections)
     pmcid = _extract_pmcid(raw)
 
     if fields is None:
         metadata: dict[str, Any] = {
-            "pubtator3_payload": {"documents": [raw]},
+            "pubtator3_payload": {"documents": [raw_with_captions]},
         }
         if pmcid:
             metadata["pmcid"] = pmcid
@@ -141,11 +145,11 @@ def _build_document(
         if pmcid and "pmcid" in fields:
             metadata["pmcid"] = pmcid
         if "annotations" in fields:
-            metadata["pubtator3_payload"] = {"documents": [raw]}
+            metadata["pubtator3_payload"] = {"documents": [raw_with_captions]}
         out_title = title if "title" in fields else ""
         out_abstract = abstract if "abstract" in fields else ""
 
-    return Document(
+    document = Document(
         document_id=f"PMID:{pmid}",
         pmid=pmid,
         title=out_title,
@@ -154,6 +158,15 @@ def _build_document(
         source="pubtator3",
         metadata=metadata,
     )
+    section_parts: list[tuple[str, str]] = []
+    if out_title:
+        section_parts.append(("title", out_title))
+    if out_abstract:
+        section_parts.append(("abstract", out_abstract))
+    if with_full_text and (fields is None or "full_text" in fields):
+        section_parts.extend(body_sections)
+    document.text_sections = make_text_sections(section_parts)
+    return document
 
 
 # B. BioC parsing helpers
@@ -202,15 +215,42 @@ def _extract_pmcid(raw: dict[str, Any]) -> str | None:
     return None
 
 
-def _extract_passages(raw: dict[str, Any]) -> tuple[str, str, str]:
+def is_pubtator3_caption_passage(passage: dict[str, Any]) -> bool:
+    section = _passage_section(passage).strip().upper()
+    if section not in {"FIG", "TABLE"}:
+        return True
+    infons = passage.get("infons")
+    infons = infons if isinstance(infons, dict) else {}
+    passage_type = str(infons.get("type") or passage.get("type") or "").strip().lower()
+    caption_types = _FIGURE_CAPTION_TYPES if section == "FIG" else _TABLE_CAPTION_TYPES
+    return passage_type in caption_types
+
+
+def _keep_figure_and_table_captions(raw: dict[str, Any]) -> dict[str, Any]:
     passages = raw.get("passages")
     if not isinstance(passages, list):
-        return "", "", ""
+        return raw
+    kept_passages = [
+        passage
+        for passage in passages
+        if not isinstance(passage, dict) or is_pubtator3_caption_passage(passage)
+    ]
+    if len(kept_passages) == len(passages):
+        return raw
+    filtered = dict(raw)
+    filtered["passages"] = kept_passages
+    return filtered
+
+
+def _extract_passages(raw: dict[str, Any]) -> tuple[str, str, list[tuple[str, str]]]:
+    passages = raw.get("passages")
+    if not isinstance(passages, list):
+        return "", "", []
 
     title_parts: list[str] = []
     abstract_parts: list[str] = []
-    body_parts: list[str] = []
-    unlabeled: list[str] = []
+    body_parts: list[tuple[str, str]] = []
+    unlabeled: list[tuple[str, str]] = []
 
     for passage in passages:
         if not isinstance(passage, dict):
@@ -224,15 +264,15 @@ def _extract_passages(raw: dict[str, Any]) -> tuple[str, str, str]:
         elif section in _ABSTRACT_SECTION_TYPES:
             abstract_parts.append(text)
         elif section:
-            body_parts.append(text)
+            body_parts.append((section, text))
         else:
-            unlabeled.append(text)
+            unlabeled.append(("full_text", text))
 
     if not title_parts and unlabeled:
-        title_parts = [unlabeled[0]]
+        title_parts = [unlabeled[0][1]]
         unlabeled = unlabeled[1:]
     if not abstract_parts and unlabeled:
-        abstract_parts = unlabeled
+        abstract_parts = [text for _, text in unlabeled]
         unlabeled = []
     if unlabeled:
         body_parts = unlabeled + body_parts
@@ -240,7 +280,7 @@ def _extract_passages(raw: dict[str, Any]) -> tuple[str, str, str]:
     return (
         " ".join(title_parts),
         " ".join(abstract_parts),
-        "\n\n".join(body_parts),
+        body_parts,
     )
 
 

@@ -791,6 +791,10 @@ def document_to_dict(document: Document) -> dict[str, Any]:
         "title": document.title,
         "abstract": document.abstract,
         "full_text": document.full_text,
+        "text_sections": [
+            {"label": section.label, "start": section.start, "end": section.end}
+            for section in document.get_text_sections()
+        ],
         "source": document.source,
         "year": document.year,
         "metadata": document.metadata,

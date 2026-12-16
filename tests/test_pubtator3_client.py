@@ -24,6 +24,21 @@ def test_pubtator3_client_uses_get_for_small_pmid_batches() -> None:
     ]
 
 
+def test_pubtator3_client_requests_full_text_when_enabled() -> None:
+    requests: list[str] = []
+
+    def fake_open(http_request, timeout: int) -> bytes:
+        requests.append(http_request.full_url)
+        return b'{"documents":[]}'
+
+    client = PubTator3Client(opener=fake_open)
+    client.fetch_publications_by_pmids(["123"], full=True)
+
+    assert requests == [
+        "https://www.ncbi.nlm.nih.gov/research/pubtator3-api/publications/export/biocjson?pmids=123&full=true"
+    ]
+
+
 def test_pubtator3_client_uses_post_and_merges_large_batches() -> None:
     requests: list[tuple[str, bytes | None, str | None]] = []
 

@@ -360,3 +360,41 @@ def test_document_bars_use_the_page_hover_popup(tmp_path: Path) -> None:
     assert 'data-tip="' in segment and "data-tip-count=" in segment
     assert "title=" not in segment  # no browser tooltip on top of the page's pop-up
     assert ".seg-tip" in html
+
+
+def test_full_text_report_shows_abstract_but_omits_full_text_sections(tmp_path: Path) -> None:
+    payload = {
+        "documents": [
+            {
+                "document_id": "PMID:1",
+                "pmid": "1",
+                "title": "Study",
+                "abstract": "PTEN is present.",
+                "full_text": "Methods mention PTEN.",
+                "text_sections": [
+                    {"label": "title", "start": 0, "end": 5},
+                    {"label": "abstract", "start": 7, "end": 23},
+                    {"label": "METHODS", "start": 25, "end": 46},
+                ],
+            }
+        ],
+        "annotations": [
+            {
+                "document_id": "PMID:1",
+                "source": "bern2",
+                "span_text": "PTEN",
+                "entity_type": "gene",
+                "start": 7,
+                "end": 11,
+            }
+        ],
+        "annotation_summary": {"annotation_count": 1},
+    }
+
+    html = write_html_report(payload, tmp_path / "full-text.html").read_text(encoding="utf-8")
+
+    assert "<h3>Abstract</h3>" in html
+    assert "PTEN is present." in html
+    assert "Methods mention PTEN." not in html
+    assert "<h3>Methods</h3>" not in html
+    assert "<mark" in html

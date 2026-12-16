@@ -11,6 +11,7 @@ from bio_annotation.pipeline_config import load_pipeline_config
 from bio_annotation.pipeline.progress import ProgressReporter
 from bio_annotation.terminal_ui import (
     TerminalUIAnswers,
+    _full_text_availability_counts,
     _prompt_metadata_enrichment,
     _prompt_domain_and_task,
     _terminal_annotator_results,
@@ -23,6 +24,25 @@ from bio_annotation.terminal_ui import (
     run_terminal_annotation_ui,
 )
 from bio_annotation.terminal_theme import run_plan_lines
+
+
+def test_full_text_availability_counts_use_returned_documents() -> None:
+    payload = {
+        "documents": [
+            {"document_id": "PMID:1", "full_text": "Article body"},
+            {"document_id": "PMID:2", "full_text": ""},
+        ],
+        "input": {
+            "retraction_check": {
+                "submitted_pmids": ["1", "2", "missing"],
+                "excluded_pmids": [],
+            },
+            "pmid_count": 3,
+        },
+        "document_count": 3,
+    }
+
+    assert _full_text_availability_counts(payload) == (1, 2)
 
 
 def test_parse_pmids_deduplicates_common_separators() -> None:
@@ -121,6 +141,7 @@ def test_build_terminal_ui_config_for_pmid_file(tmp_path) -> None:
         annotators=["pubtator3"],
         entity_types=[],
         enrichment_sources=["elinks", "crossref"],
+        pubtator3_full_text=True,
     )
 
     config_path = paths.run_dir / "config.toml"
@@ -134,6 +155,7 @@ def test_build_terminal_ui_config_for_pmid_file(tmp_path) -> None:
     assert config.enrichment_sources == ["elinks", "crossref"]
     assert config.annotator_settings["pubtator3"]["format"] == "biocjson"
     assert config.include_retracted is False
+    assert config.pubtator3_full_text is True
 
 
 def test_terminal_ui_confirms_retracted_papers_when_option_enabled(tmp_path) -> None:
@@ -143,6 +165,7 @@ def test_terminal_ui_confirms_retracted_papers_when_option_enabled(tmp_path) -> 
             "1",  # PMIDs
             "12345678",
             "y",  # ask before including retracted papers
+            "y",  # request full text where available
             "2",  # no additional metadata
             "1",  # biomedical domain
             "1",  # NER task
@@ -163,6 +186,7 @@ def test_terminal_ui_confirms_retracted_papers_when_option_enabled(tmp_path) -> 
     ) -> dict[str, object]:
         config = load_pipeline_config(config_path)
         assert config.include_retracted is True
+        assert config.pubtator3_full_text is True
         assert confirm_retracted_pmids is not None
         decision = confirm_retracted_pmids(["12345678"])
         return {
@@ -388,6 +412,7 @@ def test_run_terminal_annotation_ui_uses_existing_pmid_file(tmp_path) -> None:
             "2",  # PMID file
             str(pmid_file),
             "",  # exclude retracted papers by default
+            "",  # use title and abstract only
             "2",  # no additional metadata
             "1",  # biomedical domain
             "1",  # NER task
@@ -437,6 +462,7 @@ def test_run_terminal_annotation_ui_selects_all_compatible_annotators(tmp_path) 
             "1",  # PMIDs
             "123",
             "",  # exclude retracted papers by default
+            "",  # use title and abstract only
             "1",  # fetch additional metadata
             "1,3",  # choose specific metadata sources
             "1",  # biomedical domain
@@ -618,8 +644,8 @@ def test_cancelled_setup_never_creates_a_run_or_calls_the_pipeline(tmp_path, ans
 
 def test_restart_discards_previous_answers_before_creating_one_run(tmp_path) -> None:
     prompts = iter([
-        "1", "123", "", "2", "1", "1", "2", "all", "restart",
-        "1", "456", "", "2", "1", "2", "2", "all", "",
+        "1", "123", "", "", "2", "1", "1", "2", "all", "restart",
+        "1", "456", "", "", "2", "1", "2", "2", "all", "",
     ])
     runs = tmp_path / "runs"
     calls = []
@@ -646,7 +672,7 @@ def test_restart_discards_previous_answers_before_creating_one_run(tmp_path) -> 
 
 @pytest.mark.parametrize("task_choice, expects_linker_notice", [("1", False), ("2", True), ("3", True)])
 def test_flair_linker_notice_matches_the_selected_task(tmp_path, task_choice, expects_linker_notice) -> None:
-    prompts = iter(["1", "123", "", "2", "1", task_choice, "3", "all", "exit"])
+    prompts = iter(["1", "123", "", "", "2", "1", task_choice, "3", "all", "exit"])
     messages = []
     run_terminal_annotation_ui(
         runs_dir=tmp_path / "runs", input_fn=lambda _: next(prompts), output_fn=messages.append,

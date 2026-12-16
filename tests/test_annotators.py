@@ -495,6 +495,41 @@ def test_pubtator3_adapter_remaps_publication_offsets_to_document_text() -> None
     assert document.text[annotations[1].start : annotations[1].end] == annotations[1].span_text
 
 
+def test_pubtator3_adapter_accounts_for_trimmed_passage_leading_space() -> None:
+    document = Document(
+        document_id="PMID:1",
+        pmid="1",
+        title="Title",
+        abstract="Abstract",
+        full_text="Marker",
+    )
+    response = {
+        "documents": [
+            {
+                "passages": [
+                    {
+                        "infons": {"section_type": "RESULTS"},
+                        "text": " Marker",
+                        "offset": 15,
+                        "annotations": [
+                            {
+                                "text": "Marker",
+                                "infons": {"type": "Gene"},
+                                "locations": [{"offset": 16, "length": 6}],
+                            }
+                        ],
+                    }
+                ]
+            }
+        ]
+    }
+
+    (annotation,) = annotate_with_pubtator3(document, response=response)
+
+    assert annotation.start == document.text.index("Marker")
+    assert document.text[annotation.start : annotation.end] == annotation.span_text
+
+
 def test_pubtator3_adapter_parses_pubtator3_wrapped_bioc_json() -> None:
     document = sample_document()
     response = {
@@ -592,6 +627,32 @@ def test_pubtator3_uses_publication_export_for_pubtator3_pmid_documents() -> Non
 
     assert payload == {"documents": []}
     assert client.pmids == [["12345678"]]
+
+
+def test_pubtator3_annotator_requests_full_export_for_full_text_documents() -> None:
+    document = Document(
+        document_id="PMID:1",
+        pmid="1",
+        title="Title",
+        abstract="Abstract",
+        full_text="Body text",
+    )
+
+    class FakeClient:
+        def __init__(self) -> None:
+            self.kwargs: dict[str, object] | None = None
+
+        def fetch_publications_by_pmids(self, pmids: list[str], **kwargs: object) -> dict[str, list]:
+            self.kwargs = kwargs
+            return {"documents": []}
+
+        def fetch_publications_by_pmcids(self, pmcids: list[str], **kwargs: object) -> dict[str, list]:
+            raise AssertionError("PMID lookup should be used")
+
+    client = FakeClient()
+    call_pubtator3(document, client=client)
+
+    assert client.kwargs == {"format": "biocjson", "full": True}
 
 
 def test_pubtator3_uses_publication_export_for_metadata_pmcid_documents() -> None:

@@ -614,6 +614,57 @@ def _split_annotations_by_region(
     return title_annotations, abstract_annotations
 
 
+def _split_annotations_by_text_sections(
+    document: dict[str, Any], annotations: list[dict[str, Any]]
+) -> list[tuple[str, str, list[dict[str, Any]]]]:
+    """Return canonical text regions with annotations rebased to each region."""
+
+    parts = [
+        ("title", str(document.get("title") or "").strip()),
+        ("abstract", str(document.get("abstract") or "").strip()),
+        ("full_text", str(document.get("full_text") or "").strip()),
+    ]
+    parts = [(label, text) for label, text in parts if text]
+    canonical_text = "\n\n".join(text for _, text in parts)
+    raw_sections = document.get("text_sections")
+    if isinstance(raw_sections, list) and raw_sections:
+        sections = [
+            section
+            for section in raw_sections
+            if isinstance(section, dict)
+            and isinstance(section.get("start"), int)
+            and isinstance(section.get("end"), int)
+            and section.get("end") > section.get("start")
+        ]
+    else:
+        sections = []
+        offset = 0
+        for label, text in parts:
+            if sections:
+                offset += 2
+            sections.append({"label": label, "start": offset, "end": offset + len(text)})
+            offset += len(text)
+
+    regions: list[tuple[str, str, list[dict[str, Any]]]] = []
+    for section in sections:
+        start, end = section["start"], section["end"]
+        if end > len(canonical_text):
+            continue
+        region_annotations = []
+        for annotation in annotations:
+            ann_start, ann_end = annotation.get("start"), annotation.get("end")
+            if not isinstance(ann_start, int) or not isinstance(ann_end, int):
+                continue
+            if ann_start >= start and ann_end <= end:
+                region_annotations.append(
+                    {**annotation, "start": ann_start - start, "end": ann_end - start}
+                )
+        regions.append(
+            (str(section.get("label") or "text"), canonical_text[start:end], region_annotations)
+        )
+    return regions
+
+
 def _render_comparison_table(rows: list[dict[str, Any]], sources: list[str] | None = None) -> str:
     """One column per annotator: every annotator of the run, or those in these rows."""
     if not rows:
